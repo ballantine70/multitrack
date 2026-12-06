@@ -67,7 +67,7 @@ int main(void)
     A = calloc(1, sizeof *A);
     app_init(A);
     SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO);
-    w = SDL_CreateWindow("FM-1 Multi-Trak", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 720, 720, 0);
+    w = SDL_CreateWindow("FM-MultiTrack", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 720, 720, 0);
     r = SDL_CreateRenderer(w, -1, SDL_RENDERER_PRESENTVSYNC);
     t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, UI_W, UI_H);
     want.freq = 44100; want.format = AUDIO_S16SYS; want.channels = 2; want.samples = 512; want.callback = audio_cb;
@@ -95,7 +95,7 @@ int main(void)
         SDL_LockAudioDevice(dev);
         ui_draw(A, fb);
         SDL_UnlockAudioDevice(dev);
-        snprintf(title, sizeof title, "FM-1 Multi-Trak  [knob: %s]", KNOB_NAME[knob]);
+        snprintf(title, sizeof title, "FM-MultiTrack  [knob: %s]", KNOB_NAME[knob]);
         SDL_SetWindowTitle(w, title);
         SDL_UpdateTexture(t, NULL, fb, UI_W * 2);
         SDL_RenderClear(r);

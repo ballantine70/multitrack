@@ -1,6 +1,6 @@
-# FM-1 Multi-Trak
+# FM-MultiTrack
 
-Firmware project to make the M-VAVE FM-1 behave like a Sequential Circuits Multi-Trak (model 615): its sound engine, its
+Firmware project (a Sequential Circuits Multi-Trak emulation) to make the M-VAVE FM-1 behave like a Sequential Circuits Multi-Trak (model 615): its sound engine, its
 programme matrix and its six-track sequencer. It replaces Felucca's mode instead of extending it (Felucca is fixed at four
 parts). Nothing here has run on an FM-1 yet; everything is tested on the desktop.
 

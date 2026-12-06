@@ -42,7 +42,7 @@ typedef struct {
 
 static const char *FEATURES[] = {CLAP_PLUGIN_FEATURE_INSTRUMENT, CLAP_PLUGIN_FEATURE_SYNTHESIZER, CLAP_PLUGIN_FEATURE_STEREO, NULL};
 static const clap_plugin_descriptor_t DESC = {
-    CLAP_VERSION_INIT, "org.mtrak.multitrak", "Multi-Trak", "mtrak", "", "", "", "0.1.0",
+    CLAP_VERSION_INIT, "org.mtrak.multitrak", "FM-MultiTrack", "mtrak", "", "", "", "0.1.0",
     "Six-voice analogue polysynth after the Sequential Circuits Multi-Trak, with its 100 original programmes", FEATURES};
 
 static void engine_next(mt_plug_t *p, float *l, float *r)

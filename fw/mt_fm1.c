@@ -99,7 +99,7 @@ static void fm1_fault(const fm1_crash_t *c)
     uint32_t t0;
     fm1_audio_stop();
     ui_rect(mtg_fb, 0, 0, UI_W, UI_H, RGB(120, 0, 0));
-    ui_text(mtg_fb, 8, 8, 2, C_WHITE, "MULTI-TRAK CRASH");
+    ui_text(mtg_fb, 8, 8, 2, C_WHITE, "FM-MULTITRACK CRASH");
     hexs(b, c->vec); ui_text(mtg_fb, 10, 50, 2, C_WHITE, b);
     hexs(b, c->pc);  ui_text(mtg_fb, 10, 80, 2, C_WHITE, b);
     hexs(b, c->emu); ui_text(mtg_fb, 10, 110, 2, C_WHITE, b);

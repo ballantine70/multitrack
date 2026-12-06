@@ -1,4 +1,4 @@
-# Multi-Trak on the M-VAVE FM-1
+# FM-MultiTrack: Multi-Trak emulation for the M-VAVE FM-1
 
 Files here:
 
@@ -26,7 +26,7 @@ sees only the Felucca checkout, so put this project inside it:
     FELUCCA_ENTRY=mtrak/fw/mt_fm1.c FELUCCA_INC=mtrak/core:mtrak/ext:mtrak/fw \
     FELUCCA_CPU2=0 FELUCCA_SIZE=0 python3 tools/build.py
 
-The result is `build/felucca.fwsc`, flashed as Felucca is. `FELUCCA_INC` has to come first: Felucca's `firmware/src` holds
+The result is `build/felucca.fwsc` (copy it to `FM-MultiTrack.fwsc`), flashed as Felucca is. `FELUCCA_INC` has to come first: Felucca's `firmware/src` holds
 files with the same names as ours (`mt_core.c`, `mt_seq.c`, `mt_tables.h`).
 
 **Not yet built.** This was written without the JieLi toolchain. The entry file passes a host-compiler syntax check against

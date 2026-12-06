@@ -303,7 +303,7 @@ static void ui_glo(uint16_t *fb, const mt_app_t *a)
         ui_rect(fb, 8, y + 24, 224, 8, C_PANEL);
         ui_rect(fb, 8, y + 24, v * 224 / 15, 8, C_RED);
     }
-    ui_text(fb, 8, 150, 1, C_DIM, "MULTI-TRAK FIRMWARE FOR THE FM-1");
+    ui_text(fb, 8, 150, 1, C_DIM, "FM-MULTITRACK FOR THE FM-1");
     ui_text(fb, 8, 164, 1, C_DIM, "SOUND VALUES UNCALIBRATED");
     ui_msg(fb, a);
 }

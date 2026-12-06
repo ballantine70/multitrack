@@ -150,7 +150,7 @@ public:
 	{
 		tresult r = EditControllerEx1::initialize (ctx);
 		if (r != kResultOk) return r;
-		auto* unit = new Unit (STR16 ("Multi-Trak"), kRootUnitId, kNoParentUnitId, kProg);
+		auto* unit = new Unit (STR16 ("FM-MultiTrack"), kRootUnitId, kNoParentUnitId, kProg);
 		addUnit (unit);
 		auto* list = new ProgramList (STR16 ("Programmes"), kProg, kRootUnitId);
 		for (int p = 0; p < MTE_NPROG; p++) {
@@ -220,9 +220,9 @@ private:
 
 // ------------------------------------------------------------------ factory
 BEGIN_FACTORY_DEF ("mtrak", "", "")
-	DEF_CLASS2 (INLINE_UID_FROM_FUID (kProcessorUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "Multi-Trak", Vst::kDistributable,
+	DEF_CLASS2 (INLINE_UID_FROM_FUID (kProcessorUID), PClassInfo::kManyInstances, kVstAudioEffectClass, "FM-MultiTrack", Vst::kDistributable,
 	            "Instrument|Synth", "0.1.0", kVstVersionString, MtProcessor::createInstance)
-	DEF_CLASS2 (INLINE_UID_FROM_FUID (kControllerUID), PClassInfo::kManyInstances, kVstComponentControllerClass, "Multi-Trak Controller", 0, "",
+	DEF_CLASS2 (INLINE_UID_FROM_FUID (kControllerUID), PClassInfo::kManyInstances, kVstComponentControllerClass, "FM-MultiTrack Controller", 0, "",
 	            "0.1.0", kVstVersionString, MtController::createInstance)
 END_FACTORY
 
