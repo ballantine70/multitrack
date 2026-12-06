@@ -79,6 +79,15 @@ int main(void)
     { unsigned before = A->seq.used; key(6, 100); secs(0.2); key(6, 0); CHECK(A->seq.used == before + 1, "overdub note stored"); }
     tap(MT_B_REC);
 
+    /* SCL picks the overdub track, also when chosen before entering overdub */
+    tap(MT_B_SCL);
+    tap(MT_B_REC); CHECK(A->seq.mode == MTS_OVERDUB, "overdub again");
+    CHECK(A->seq.armed == (1u << A->sel_track), "entering overdub arms the selected track (armed %u, sel %u)", A->seq.armed, A->sel_track);
+    tap(MT_B_SCL);
+    CHECK(A->seq.armed == (1u << A->sel_track), "SCL arms only the selected track (armed %u, sel %u)", A->seq.armed, A->sel_track);
+    { unsigned before = A->seq.used; key(8, 100); secs(0.2); key(8, 0); CHECK(A->seq.used == before + 1, "SCL overdub note stored (%u -> %u)", before, A->seq.used); }
+    tap(MT_B_REC);
+
     /* stop and erase track 1 (REC + key 1) */
     tap(MT_B_PLAY); CHECK(A->seq.mode == MTS_STOP, "stopped");
     btn(MT_B_REC, 1); key(0, 100); key(0, 0); btn(MT_B_REC, 0);

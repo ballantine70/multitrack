@@ -146,6 +146,16 @@ static void app_track_switch(mt_app_t *a, uint32_t t)
     }
 }
 
+/* entering overdub with nothing armed: the selected track records */
+static void app_arm_sel(mt_app_t *a)
+{
+    mts_t *q = &a->seq;
+    if (q->mode == MTS_OVERDUB && !q->armed) {
+        q->seq[q->cur].prog[a->sel_track] = a->syn.live_prog;
+        mts_arm(q, a->sel_track, 1);
+    }
+}
+
 static void app_button(mt_app_t *a, uint32_t b, int down)
 {
     mts_t *q = &a->seq;
@@ -160,8 +170,10 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
             if (q->mode == MTS_STOP && !q->seq[q->cur].len) {   /* empty sequence: record on the selected track */
                 mts_record_basic(q, a->sel_track);
                 q->seq[q->cur].prog[a->sel_track] = a->syn.live_prog;
-            } else
+            } else {
                 mts_record_btn(q);
+                app_arm_sel(a);
+            }
         }
         return;
     }
@@ -221,6 +233,7 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
                 mts_truncate(q);
         } else if (q->mode == MTS_STOP) {
             mts_start(q);
+            app_arm_sel(a);
         } else {
             mts_stop(q);
             syn_all_off(&a->syn);
