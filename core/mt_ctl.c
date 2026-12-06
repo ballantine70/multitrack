@@ -25,9 +25,10 @@
 enum { MT_B_FX, MT_B_SCL, MT_B_ENV, MT_B_LFO, MT_B_EDIT, MT_B_GLO, MT_B_HOME, MT_B_SAVE, MT_B_ARP, MT_B_SEQ, MT_B_PLAY,
        MT_B_REC, MT_B_OCTDN, MT_B_OCTUP, MT_NB };
 enum { MT_E_SELECT, MT_E_ALGO, MT_E_PRESET, MT_E_K1, MT_E_K2, MT_E_K3, MT_E_K4, MT_NE };
-enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC };
+enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC, MT_EV_NOTE, MT_EV_PROG, MT_EV_BEND };
 enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO };
-typedef struct { uint8_t type, id; int16_t val; } mt_ev_t;   /* BTN: val 1 down 0 up; KEY: val velocity, 0 up; ENC: val steps */
+typedef struct { uint8_t type, id; int16_t val; } mt_ev_t;   /* BTN: val 1 down 0 up; KEY: val velocity, 0 up; ENC: val steps;
+ * NOTE: MIDI note id, val velocity (0 off); PROG: live programme id; BEND: val 1/16 semitone */
 
 #define APP_KEY0 53
 #define APP_FS 44100u
@@ -45,6 +46,7 @@ typedef struct {
     uint16_t msg_t;                       /* frames the message stays */
     uint32_t click_t, click_acc;          /* metronome blip */
     uint32_t t_samples;
+    uint16_t ext_bpm;                     /* x10, a MIDI clock leads (0: our own tempo); set by the platform glue */
 } mt_app_t;
 
 static void app_msg(mt_app_t *a, const char *m)
@@ -54,12 +56,16 @@ static void app_msg(mt_app_t *a, const char *m)
     a->msg_t = 90;
 }
 
+#ifndef MT_NOTE_OUT
+#define MT_NOTE_OUT(on, note, vel) ((void)0)    /* the platform may send notes out (MIDI): the sequencer's and the keys' */
+#endif
+
 static void app_seq_cb(void *ctx, int kind, int track, int note, int vel)
 {
     mt_app_t *a = (mt_app_t *)ctx;
     switch (kind) {
-    case MTS_EV_ON: syn_seq_on(&a->syn, (uint32_t)track, (uint32_t)note, (uint32_t)vel, a->seq.seq[a->seq.cur].prog[track]); break;
-    case MTS_EV_OFF: syn_seq_off(&a->syn, (uint32_t)track, (uint32_t)note); break;
+    case MTS_EV_ON: MT_NOTE_OUT(1, note, vel); syn_seq_on(&a->syn, (uint32_t)track, (uint32_t)note, (uint32_t)vel, a->seq.seq[a->seq.cur].prog[track]); break;
+    case MTS_EV_OFF: MT_NOTE_OUT(0, note, 0); syn_seq_off(&a->syn, (uint32_t)track, (uint32_t)note); break;
     case MTS_EV_CLICK: a->click_t = 800; a->click_acc = note ? (1u << 16) : 0x0u; break;   /* note = accent */
     case MTS_EV_FULL: app_msg(a, "MEMORY FULL"); break;
     default: break;
@@ -213,8 +219,10 @@ static void app_key(mt_app_t *a, uint32_t idx, uint32_t vel, int on)
     }
     {
         int n = APP_KEY0 + (int)idx + 12 * a->octave;
-        if (n >= 0 && n <= 127)
+        if (n >= 0 && n <= 127) {
             app_note(a, (uint32_t)n, vel ? vel : 100u, on);
+            MT_NOTE_OUT(on != 0, n, on ? (vel ? vel : 100u) : 0);
+        }
     }
 }
 
@@ -264,6 +272,9 @@ static void app_enc(mt_app_t *a, uint32_t e, int32_t s)
     }
 }
 
+/* MIDI notes in (channel ignored) */
+static void app_midi_note(mt_app_t *a, uint32_t note, uint32_t vel, int on) { app_note(a, note, vel, on && vel); }
+
 static void app_event(mt_app_t *a, const mt_ev_t *e)
 {
     if (e->type == MT_EV_BTN) {
@@ -280,10 +291,22 @@ static void app_event(mt_app_t *a, const mt_ev_t *e)
         app_key(a, e->id, (uint32_t)e->val, e->val != 0);
     else if (e->type == MT_EV_ENC && e->id < MT_NE)
         app_enc(a, e->id, e->val);
+    else if (e->type == MT_EV_NOTE && e->id == 255) {      /* panic: every live note off */
+        uint32_t n;
+        for (n = 0; n < 128; n++)
+            if (a->route[n] == 7) {
+                syn_live_off(&a->syn, n);
+                a->route[n] = 0;
+            }
+    } else if (e->type == MT_EV_NOTE)
+        app_midi_note(a, e->id, (uint32_t)e->val, e->val != 0);
+    else if (e->type == MT_EV_PROG && e->id < MT_NPROG) {
+        a->syn.live_prog = e->id;
+        a->syn.nheld = 0;
+    } else if (e->type == MT_EV_BEND)
+        syn_set_bend(&a->syn, e->val);
 }
 
-/* MIDI notes in (channel ignored) */
-static void app_midi_note(mt_app_t *a, uint32_t note, uint32_t vel, int on) { app_note(a, note, vel, on && vel); }
 
 /* the metronome blip, mixed into both sides */
 static int32_t app_click(mt_app_t *a)

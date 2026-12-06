@@ -1,18 +1,56 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* FM-MultiTrack on Dinghy's platform: the Multi-Trak voice engine, chorus and six-track sequencer as one app file.
  * platform.c (Dinghy, GPL-3.0) brings the updater and USB rescue, USB-MIDI and TRS MIDI, USB audio, keys, knobs, LEDs,
- * the screen and flash storage. This file adds the instrument. Built by fw/build_dinghy.sh (see fw/README.md).
+ * the screen and flash storage; kit_clock.h and kit_midi.h bring the transport / MIDI clock lock and the usual
+ * controllers. This file adds the instrument. Built by fw/build_dinghy.sh (see fw/README-dinghy.md).
  *
- *   audio ISR   (platform: app_audio, 256 frames) drains the event queue, renders 8 x 32 frames, adds Q15 to the buffer
- *   main loop   platform_poll, panel -> events, LEDs, screen (changed 16-line bands only) at about 30 fps */
+ *   audio ISR   (platform: app_audio, 256 frames) clock_audio, drains the event queue, renders 8 x 32 frames, adds Q15
+ *   main loop   platform_poll, MIDI in (notes, bend, programme change) and out (keys and the sequencer), panel -> events,
+ *               LEDs, screen (changed 16-line bands only) at about 30 fps
+ *   MIDI        in on every channel (OMNI), out on channel 1; a MIDI clock (USB or TRS) leads the sequencer when one
+ *               comes in, START / STOP follow it, the tempo shows in amber. Pitch bend +-2 semitones, programme 0..99 */
 #include <stdint.h>
+
+static void app_idle(void);
+static void clock_rt(uint32_t st);
+#define LCD_IDLE app_idle                       /* while the screen's DMA runs: MIDI in (platform.c) */
+#define MIDI_RT_HOOK(st) clock_rt(st)           /* clock and transport as they arrive (usb.c, midi_uart.c) */
 #include "platform.c"
+
+static void mt_clock_tick(void);
+#define CLOCK_TICK(tick, ofs) mt_clock_tick()   /* 24 a quarter, in the audio ISR (the sequencer takes 4 x 96 ppq each) */
+#include "kit_clock.h"
+
+static void mt_midi_note(uint32_t on, uint32_t note, uint32_t vel);
+static void mt_midi_prog(uint32_t n);
+static void mt_midi_panic(void);
+#define MIDI_NOTE(on, note, vel) mt_midi_note(on, note, vel)
+#define MIDI_PROGRAM(n) mt_midi_prog(n)
+#define MIDI_PANIC() mt_midi_panic()
+#include "kit_midi.h"
+
+/* ---- notes out: the audio ISR (the sequencer, the keys) writes, the main loop sends */
+static volatile uint16_t mt_out_q[64];          /* bit 15 on, bits 8..14 note, bits 0..6 velocity */
+static volatile uint32_t mt_out_w, mt_out_r;
+static void mt_note_out(uint32_t on, uint32_t note, uint32_t vel)
+{
+    uint32_t w = mt_out_w;
+    if (((w + 1u) & 63u) == mt_out_r)
+        return;                                 /* full: this one is lost */
+    mt_out_q[w] = (uint16_t)((on ? 0x8000u : 0u) | (note & 127u) << 8 | (vel & 127u));
+    RING_PUBLISH();
+    mt_out_w = (w + 1u) & 63u;
+}
+
+#ifdef MT_PERF                                  /* a test build (fw/build_dinghy.sh --perf): the render time on the screen */
+static volatile uint32_t perf_max_us, perf_sum_us, perf_n;
+#endif
 
 /* Dinghy's platform.c owns the name app_audio(out, n); the core's own app_audio/app_init/app_event keep theirs under
  * an mt_ prefix, and its colour names (C_WHITE ...) are its own. */
 #define app_audio mt_app_audio
-#undef FS
-#undef RGB                                      /* (the same formula; mt_ui.c spells it its own way) */
+#undef FS                                       /* (the same value; fe_tables.h spells it its own way) */
+#undef RGB                                      /* (likewise; mt_ui.c) */
 #undef C_BG
 #undef C_PANEL
 #undef C_DIM
@@ -38,6 +76,8 @@ char *strncpy(char *d, const char *s, unsigned n)
 #define MT_POOL __attribute__((section(".pool")))
 #define MTG_PLATFORM_MASTER 1
 #define MTG_SWAP_PX 1
+#define MTG_IDLE() midi_poll(0)                 /* between the screen's bands */
+#define MT_NOTE_OUT(on, note, vel) mt_note_out((uint32_t)(on), (uint32_t)(note), (uint32_t)(vel))
 #include "shim.h"
 #include "mt_bank.c"
 #include "mt_synth.c"
@@ -47,22 +87,77 @@ char *strncpy(char *d, const char *s, unsigned n)
 #include "mt_glue.c"
 #undef app_audio
 
-#ifdef MT_PERF                                  /* a test build (fw/build_dinghy.sh --perf): the render time on the screen */
-static volatile uint32_t perf_max_us, perf_sum_us, perf_n;
-#endif
+/* ---- MIDI in (the main loop): into the same event queue as the panel */
+static uint32_t mt_midi_on[4];                  /* notes started and not yet ended: a stray note off is dropped */
+static void mt_midi_note(uint32_t on, uint32_t note, uint32_t vel)
+{
+    uint32_t bit = 1u << (note & 31u), *w = &mt_midi_on[note >> 5 & 3u];
+    if (note > 127u) return;
+    if (on) *w |= bit;
+    else {
+        if (!(*w & bit)) return;
+        *w &= ~bit;
+    }
+    mtg_put(MT_EV_NOTE, note, (int32_t)(on ? vel : 0u));
+}
+static void mt_midi_prog(uint32_t n)
+{
+    mtg_put(MT_EV_PROG, n, 0);
+}
+static void mt_midi_panic(void)
+{
+    mt_midi_on[0] = mt_midi_on[1] = mt_midi_on[2] = mt_midi_on[3] = 0;
+    mtg_put(MT_EV_NOTE, 255, 0);                    /* every live note off */
+}
+static void app_idle(void) { midi_poll(1); }
+
+/* ---- the audio ISR: the clock, the bend, then the instrument */
+static void mt_clock_tick(void)
+{
+    if (clk_ext() && mtg_app.seq.mode != MTS_STOP)
+        mts_clock(&mtg_app.seq);
+}
 
 static void app_audio(int32_t *out, uint32_t n)
 {
+    static uint32_t run_was;
+    uint32_t ext = (uint32_t)clk_ext();
+    int32_t b;
+    clock_audio(n);
+    if (mtg_app.seq.ext != ext) {               /* a MIDI clock came or went: the sequencer's own clock steps aside */
+        mtg_app.seq.ext = (uint8_t)ext;
+        run_was = clk_run;
+    }
+    if (ext && clk_run != run_was) {            /* the master's START and STOP */
+        if (clk_run) mts_start(&mtg_app.seq);
+        else mts_stop(&mtg_app.seq);
+        run_was = clk_run;
+    }
+    mtg_app.ext_bpm = (uint16_t)(ext ? clock_bpm10() : 0u);
+    b = bend_q12() >> 8;                        /* 1/4096 -> 1/16 semitone */
+    if (b != mtg_app.syn.bend) syn_set_bend(&mtg_app.syn, b);
 #ifdef MT_PERF
-    uint32_t t0 = fm1_ticks(), us;
-    mtg_audio(out, n);
-    us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
-    if (us > perf_max_us) perf_max_us = us;
-    perf_sum_us += us;
-    perf_n++;
+    {
+        uint32_t t0 = fm1_ticks(), us;
+        mtg_audio(out, n);
+        us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+        if (us > perf_max_us) perf_max_us = us;
+        perf_sum_us += us;
+        perf_n++;
+    }
 #else
     mtg_audio(out, n);
 #endif
+}
+
+static void mt_midi_out(void)                   /* the main loop: what the ISR queued goes out over USB */
+{
+    while (mt_out_r != mt_out_w) {
+        uint32_t v = mt_out_q[mt_out_r];
+        RING_PUBLISH();
+        mt_out_r = (mt_out_r + 1u) & 63u;
+        midi_send(((v & 0x8000u) ? 0x90u : 0x80u) | midi_out_ch(), v >> 8 & 127u, v & 127u);
+    }
 }
 
 static void app_main(void)
@@ -73,6 +168,9 @@ static void app_main(void)
     mtg_invalidate();
     for (;;) {
         platform_poll();
+        midi_poll(0);
+        clock_poll();
+        mt_midi_out();
         mtg_poll();
         if (fm1_ms - t_frame >= 33u) {          /* about 30 fps: LEDs, then the changed bands of the screen */
             t_frame = fm1_ms;

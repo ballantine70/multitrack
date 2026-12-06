@@ -12,5 +12,9 @@ flash storage. `fw/mt_dinghy.c` is the app: the same core and glue as the earlie
 Install with the Firmware Hub or `tools/fm1_install.py` (Dinghy's own copy) over USB; rescue by holding OCT- at power-on.
 The identity FM-1_96N is unregistered: Dinghy's docs say there is no registry, so check with the hub before releasing.
 
+MIDI (USB and the TRS IN jack): notes in on every channel, pitch bend +-2 semitones, programme change 0..99, all notes
+off; keys and sequencer notes out over USB on channel 1; a MIDI clock leads the sequencer when one arrives (START and
+STOP follow it; the tempo shows in amber). Not yet: channel setting, clock out, sync switch, mod wheel, CC7 volume.
+
 What changed from the Felucca-based firmware: MASTER, the 24-bit scaling, the update path, the boot guard and the crash
-screen are the platform's; the audio block is 256 frames (8 x 32); no MIDI, save or USB-specific features are used yet.
+screen are the platform's; the audio block is 256 frames (8 x 32).

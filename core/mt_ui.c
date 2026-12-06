@@ -135,8 +135,13 @@ static void ui_header(uint16_t *fb, const mt_app_t *a, const char *title)
     ui_rect(fb, 0, 0, UI_W, 20, C_PANEL);
     ui_text(fb, 6, 3, 2, C_WHITE, title);
     ui_text(fb, 100, 3, 2, mc, UI_MODE[q->mode]);
-    ui_int(b, q->seq[q->cur].bpm, 3);
-    ui_text_r(fb, 234, 3, 2, C_MID, b);
+    if (a->ext_bpm) {                                   /* a MIDI clock leads: its tempo, in amber */
+        ui_int(b, (a->ext_bpm + 5u) / 10u, 3);
+        ui_text_r(fb, 234, 3, 2, C_AMB, b);
+    } else {
+        ui_int(b, q->seq[q->cur].bpm, 3);
+        ui_text_r(fb, 234, 3, 2, C_MID, b);
+    }
 }
 
 static void ui_tracks(uint16_t *fb, const mt_app_t *a, int y)    /* y: top of the LEDs; the keys sit 8 px below */

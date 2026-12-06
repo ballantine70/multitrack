@@ -147,6 +147,9 @@ static uint32_t mtg_frame(void)
     ui_draw(&mtg_app, mtg_fb);
     for (y = 0; y < UI_H; y += 16u) {
         uint32_t h = 2166136261u;
+#ifdef MTG_IDLE
+        MTG_IDLE();                                      /* (the platform's own work between bands: MIDI in) */
+#endif
         const uint16_t *p = &mtg_fb[y * UI_W];
         for (x = 0; x < 16u * UI_W; x++)
             h = (h ^ p[x]) * 16777619u;
