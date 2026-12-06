@@ -10,7 +10,8 @@
  *   ENV LFO         EDIT page on row C (filter) / row B (LFO, oscillator envelope);  SCL reserved (stack / split)
  *   FX              chorus on / off in the programme
  *   ARP             metronome on / off
- *   SAVE            store the bank (platform's job: app.save_req)
+ *   SAVE            opens the SAVE page; keys 1..8 pick one of eight song slots, SAVE again writes it, OCT+ loads it (stopped only).
+ *                   KNOB 3 there: MIDI channel (OMNI, 1..16), KNOB 4: SYNC (AUTO, INTERNAL). The platform does the storage (io_req)
  *   GLO             held with the first six keys: track switches (arm in record, mute in play), keys 7..10: sequence A..D
  *   REC held        first six keys erase track 1..6; with SEQ held, REC appends the sequence to the one set on KNOB 2
  *   OCT- OCT+       keyboard octave (both: reset)
@@ -25,10 +26,14 @@
 enum { MT_B_FX, MT_B_SCL, MT_B_ENV, MT_B_LFO, MT_B_EDIT, MT_B_GLO, MT_B_HOME, MT_B_SAVE, MT_B_ARP, MT_B_SEQ, MT_B_PLAY,
        MT_B_REC, MT_B_OCTDN, MT_B_OCTUP, MT_NB };
 enum { MT_E_SELECT, MT_E_ALGO, MT_E_PRESET, MT_E_K1, MT_E_K2, MT_E_K3, MT_E_K4, MT_NE };
-enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC, MT_EV_NOTE, MT_EV_PROG, MT_EV_BEND };
-enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO };
+enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC, MT_EV_NOTE, MT_EV_PROG, MT_EV_BEND, MT_EV_IO };
+enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO, MT_PG_SAVE };
+enum { MT_IO_SAVE = 1, MT_IO_LOAD = 2 };           /* a_io_req: what the platform is asked to do */
+enum { MT_IOR_SAVED, MT_IOR_SAVE_FAIL, MT_IOR_LOADED, MT_IOR_LOAD_FAIL, MT_IOR_EMPTY, MT_IOR_FULL };   /* MT_EV_IO ids */
+#define MT_NSLOT 8
 typedef struct { uint8_t type, id; int16_t val; } mt_ev_t;   /* BTN: val 1 down 0 up; KEY: val velocity, 0 up; ENC: val steps;
- * NOTE: MIDI note id, val velocity (0 off); PROG: live programme id; BEND: val 1/16 semitone */
+ * NOTE: MIDI note id, val velocity (0 off); PROG: live programme id; BEND: val 1/16 semitone;
+ * IO: a result from the platform's storage (MT_IOR_*, val = slot) */
 
 #define APP_KEY0 53
 #define APP_FS 44100u
@@ -47,6 +52,11 @@ typedef struct {
     uint32_t click_t, click_acc;          /* metronome blip */
     uint32_t t_samples;
     uint16_t ext_bpm;                     /* x10, a MIDI clock leads (0: our own tempo); set by the platform glue */
+    uint8_t save_slot;                    /* the SAVE page: the slot the keys picked */
+    uint8_t io_req, io_slot;              /* a save / load for the platform to do (MT_IO_*); it clears io_req */
+    uint8_t cfg_midi_ch, cfg_sync;        /* the SAVE page's knobs: MIDI channel (0 OMNI, 1..16), SYNC (0 AUTO, 1 INTERNAL) */
+    uint8_t slot_used;                    /* bit mask of the slots that hold a song: the platform's, for the screen */
+    uint16_t slot_notes[MT_NSLOT];        /* and the notes in each */
 } mt_app_t;
 
 static void app_msg(mt_app_t *a, const char *m)
@@ -163,7 +173,19 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
     case MT_B_SCL: app_msg(a, "STACK/SPLIT: NOT YET"); break;
     case MT_B_FX: app_patch(a)->chorus ^= 1u; break;
     case MT_B_ARP: q->metro ^= 1u; app_msg(a, q->metro ? "METRONOME ON" : "METRONOME OFF"); break;
-    case MT_B_SAVE: a->save_req = 1; app_msg(a, "SAVED"); break;
+    case MT_B_SAVE:
+        if (a->page != MT_PG_SAVE) {
+            a->page = MT_PG_SAVE;
+        } else if (q->mode != MTS_STOP) {
+            app_msg(a, "STOP FIRST");
+        } else if (a->io_req) {
+            app_msg(a, "BUSY");
+        } else {
+            a->io_slot = a->save_slot;
+            a->io_req = MT_IO_SAVE;
+            app_msg(a, "SAVING");
+        }
+        break;
     case MT_B_GLO: a->page = MT_PG_GLO; break;
     case MT_B_SEQ:
         if (a->page == MT_PG_SEQ)
@@ -189,6 +211,13 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
         if (app_held(a, MT_B_OCTUP)) a->octave = 0; else if (a->octave > -3) a->octave--;
         break;
     case MT_B_OCTUP:
+        if (a->page == MT_PG_SAVE) {                  /* LOAD, on this page */
+            if (q->mode != MTS_STOP) app_msg(a, "STOP FIRST");
+            else if (a->io_req) app_msg(a, "BUSY");
+            else if (!((a->slot_used >> a->save_slot) & 1u)) app_msg(a, "SLOT EMPTY");
+            else { a->io_slot = a->save_slot; a->io_req = MT_IO_LOAD; app_msg(a, "LOADING"); }
+            break;
+        }
         if (app_held(a, MT_B_OCTDN)) a->octave = 0; else if (a->octave < 3) a->octave++;
         break;
     default: break;
@@ -198,6 +227,11 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
 static void app_key(mt_app_t *a, uint32_t idx, uint32_t vel, int on)
 {
     mts_t *q = &a->seq;
+    if (a->page == MT_PG_SAVE) {                      /* the first eight keys pick a slot; the rest are quiet */
+        if (on && idx < MT_NSLOT)
+            a->save_slot = (uint8_t)idx;
+        return;
+    }
     if (app_held(a, MT_B_GLO)) {                      /* modifier keys: tracks 1..6, sequences A..D */
         if (!on)
             return;
@@ -264,6 +298,10 @@ static void app_enc(mt_app_t *a, uint32_t e, int32_t s)
         if (e == MT_E_K1) mts_set_ac(q, (uint32_t)app_clampi((int32_t)q->ac + s, 0, MTS_AC_HI));
         if (e == MT_E_K2) a->append_to = (uint8_t)app_clampi((int32_t)a->append_to + s, 0, 3);
         break;
+    case MT_PG_SAVE:
+        if (e == MT_E_K3) a->cfg_midi_ch = (uint8_t)app_clampi((int32_t)a->cfg_midi_ch + s, 0, 16);
+        if (e == MT_E_K4) a->cfg_sync = (uint8_t)app_clampi((int32_t)a->cfg_sync + s, 0, 1);
+        break;
     case MT_PG_GLO:
         if (e == MT_E_K1) a->syn.ch_depth = (uint8_t)app_clampi((int32_t)a->syn.ch_depth + s, 0, 15);
         if (e == MT_E_K2) a->syn.ch_rate = (uint8_t)app_clampi((int32_t)a->syn.ch_rate + s, 0, 15);
@@ -305,6 +343,11 @@ static void app_event(mt_app_t *a, const mt_ev_t *e)
         a->syn.nheld = 0;
     } else if (e->type == MT_EV_BEND)
         syn_set_bend(&a->syn, e->val);
+    else if (e->type == MT_EV_IO) {
+        static const char *const M[] = {"SAVED", "SAVE FAILED", "LOADED", "LOAD FAILED", "SLOT EMPTY", "SONG TOO BIG"};
+        if (e->id < 6)
+            app_msg(a, M[e->id]);
+    }
 }
 
 

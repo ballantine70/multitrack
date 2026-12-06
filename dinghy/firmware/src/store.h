@@ -22,7 +22,9 @@
 #endif
 #define NBLOB 8u                                /* blobs: one 4 KiB sector each */
 #define NSLOT 8u                                /* slots: SLOT_SECT sectors each, for something bigger (samples, songs) */
-#define SLOT_SECT 4u
+#ifndef SLOT_SECT
+#define SLOT_SECT 4u                            /* (FM-MultiTrack: 5, a song with every programme and 1600 notes fits) */
+#endif
 
 #if BOARD_SMK37
 #define SETTINGS_AT 0x0009D000u

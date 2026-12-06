@@ -313,6 +313,33 @@ static void ui_glo(uint16_t *fb, const mt_app_t *a)
     ui_msg(fb, a);
 }
 
+static void ui_save(uint16_t *fb, const mt_app_t *a)
+{
+    int i;
+    char b[16];
+    ui_header(fb, a, "SAVE");
+    for (i = 0; i < MT_NSLOT; i++) {
+        int x = 6 + (i & 3) * 58, y = 30 + (i >> 2) * 56, used = (a->slot_used >> i) & 1, sel = i == a->save_slot;
+        ui_rect(fb, x, y, 54, 50, sel ? C_RED : C_PANEL);
+        ui_rect(fb, x + 2, y + 2, 50, 46, C_BG);
+        ui_text_c(fb, x + 27, y + 6, 3, sel ? C_WHITE : C_MID, (b[0] = (char)('1' + i), b[1] = 0, b));
+        if (used) {
+            ui_int(b, a->slot_notes[i], 4);
+            ui_text_c(fb, x + 27, y + 32, 1, C_AMB, b);
+            ui_text_c(fb, x + 27, y + 40, 1, C_DIM, "NOTES");
+        } else
+            ui_text_c(fb, x + 27, y + 36, 1, C_DIM, "EMPTY");
+    }
+    ui_text(fb, 8, 148, 2, C_MID, "MIDI CH");
+    if (a->cfg_midi_ch) { ui_int(b, a->cfg_midi_ch, 2); ui_text_r(fb, 232, 148, 2, C_WHITE, b); }
+    else ui_text_r(fb, 232, 148, 2, C_WHITE, "OMNI");
+    ui_text(fb, 8, 172, 2, C_MID, "SYNC");
+    ui_text_r(fb, 232, 172, 2, C_WHITE, a->cfg_sync ? "INTERNAL" : "AUTO");
+    ui_text(fb, 8, 190, 1, C_DIM, "KEYS 1-8 SLOT   SAVE WRITE   OCT+ LOAD");
+    ui_text(fb, 8, 200, 1, C_DIM, "KNOB 3 MIDI CH   KNOB 4 SYNC   HOME EXIT");
+    ui_msg(fb, a);
+}
+
 static void ui_draw(const mt_app_t *a, uint16_t *fb)
 {
     ui_rect(fb, 0, 0, UI_W, UI_H, C_BG);
@@ -320,6 +347,7 @@ static void ui_draw(const mt_app_t *a, uint16_t *fb)
     case MT_PG_EDIT: ui_edit(fb, a); break;
     case MT_PG_SEQ: ui_seq(fb, a); break;
     case MT_PG_GLO: ui_glo(fb, a); break;
+    case MT_PG_SAVE: ui_save(fb, a); break;
     default: ui_home(fb, a); break;
     }
 }

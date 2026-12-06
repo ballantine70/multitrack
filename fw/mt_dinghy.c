@@ -15,6 +15,8 @@ static void app_idle(void);
 static void clock_rt(uint32_t st);
 #define LCD_IDLE app_idle                       /* while the screen's DMA runs: MIDI in (platform.c) */
 #define MIDI_RT_HOOK(st) clock_rt(st)           /* clock and transport as they arrive (usb.c, midi_uart.c) */
+#define STORE_MAGIC 0x4B54544Du                 /* "MTTK": our settings and slots (store.h; Dinghy's data is cleared by it) */
+#define SLOT_SECT 5u                            /* 8 slots of 5 sectors: a song of up to ~20 KB */
 #include "platform.c"
 
 static void mt_clock_tick(void);
@@ -83,6 +85,7 @@ char *strncpy(char *d, const char *s, unsigned n)
 #include "mt_synth.c"
 #include "mt_seq.c"
 #include "mt_ctl.c"
+#include "mt_save.c"
 #include "mt_ui.c"
 #include "mt_glue.c"
 #undef app_audio
@@ -118,6 +121,12 @@ static void mt_clock_tick(void)
         mts_clock(&mtg_app.seq);
 }
 
+/* ---- songs in flash. The main loop owns the flash and the stage buffer; the audio ISR, the only writer of the
+ * instrument's state, packs it into the buffer (mt_snap 1 -> 2) or applies a loaded one (3 -> 4) at the start of a block */
+static uint8_t mt_stage[SLOT_MAX] MT_POOL;
+static volatile uint32_t mt_snap, mt_stage_len, mt_mute;
+static volatile int32_t mt_apply_rc;
+
 static void app_audio(int32_t *out, uint32_t n)
 {
     static uint32_t run_was;
@@ -133,6 +142,17 @@ static void app_audio(int32_t *out, uint32_t n)
         else mts_stop(&mtg_app.seq);
         run_was = clk_run;
     }
+    if (mt_snap == 1u) {
+        mt_stage_len = mtsv_pack(&mtg_app, mt_stage, SLOT_MAX);
+        RING_PUBLISH();
+        mt_snap = 2u;
+    } else if (mt_snap == 3u) {
+        mt_apply_rc = mtsv_unpack(&mtg_app, mt_stage, mt_stage_len);
+        RING_PUBLISH();
+        mt_snap = 4u;
+    }
+    if (mt_mute)                                /* a flash erase stalls the chip: say nothing meanwhile */
+        return;
     mtg_app.ext_bpm = (uint16_t)(ext ? clock_bpm10() : 0u);
     b = bend_q12() >> 8;                        /* 1/4096 -> 1/16 semitone */
     if (b != mtg_app.syn.bend) syn_set_bend(&mtg_app.syn, b);
@@ -160,10 +180,101 @@ static void mt_midi_out(void)                   /* the main loop: what the ISR q
     }
 }
 
+/* ---- the main loop's side: settings and the eight song slots */
+typedef struct { uint8_t ver, midi_ch, sync, last; struct { uint16_t len, notes; } slot[NSLOT]; } mt_cfg_t;
+static mt_cfg_t mt_cfg;
+
+static void mt_cfg_show(void)                   /* what the SAVE page lists */
+{
+    uint32_t i, used = 0;
+    for (i = 0; i < NSLOT; i++) {
+        if (mt_cfg.slot[i].len) used |= 1u << i;
+        mtg_app.slot_notes[i] = mt_cfg.slot[i].notes;
+    }
+    mtg_app.slot_used = (uint8_t)used;
+}
+static void mt_cfg_write(void)                  /* settings: the MIDI channel, the sync, the last song, the slot list */
+{
+    mt_cfg.ver = 1; mt_cfg.midi_ch = mtg_app.cfg_midi_ch; mt_cfg.sync = mtg_app.cfg_sync;
+    mt_mute = 1;
+    settings_save(&mt_cfg, sizeof mt_cfg);
+    mt_mute = 0;
+}
+static int mt_wait(uint32_t state)              /* the ISR takes a block's start to answer: 6 ms; give it 100 */
+{
+    uint32_t t = fm1_ms;
+    while (mt_snap != state && fm1_ms - t < 100u) ;
+    return mt_snap == state;
+}
+static void mt_io(uint32_t req, uint32_t slot, uint32_t quiet)
+{
+    uint32_t code = MT_IOR_LOAD_FAIL;
+    if (req == MT_IO_SAVE) {
+        code = MT_IOR_SAVE_FAIL;
+        mt_snap = 1u;
+        if (mt_wait(2u)) {
+            if (!mt_stage_len) code = MT_IOR_FULL;
+            else {
+                mt_mute = 1;
+                if (!slot_save(slot, mt_stage, mt_stage_len)) {
+                    mt_cfg.slot[slot].len = (uint16_t)mt_stage_len;
+                    mt_cfg.slot[slot].notes = mtg_app.seq.used;
+                    mt_cfg.last = (uint8_t)slot;
+                    code = MT_IOR_SAVED;
+                }
+                mt_mute = 0;
+                if (code == MT_IOR_SAVED) { mt_cfg_write(); mt_cfg_show(); }
+            }
+        }
+    } else if (!mt_cfg.slot[slot].len) {
+        code = MT_IOR_EMPTY;
+    } else if (!slot_load(slot, mt_stage, mt_cfg.slot[slot].len)) {
+        mt_stage_len = mt_cfg.slot[slot].len;
+        mt_snap = 3u;
+        if (mt_wait(4u) && !mt_apply_rc) {
+            code = MT_IOR_LOADED;
+            if (mt_cfg.last != slot) { mt_cfg.last = (uint8_t)slot; mt_cfg_write(); }
+        }
+    }
+    mt_snap = 0u;
+    if (!quiet || code != MT_IOR_LOADED) mtg_put(MT_EV_IO, code, (int32_t)slot);
+}
+static void mt_store_poll(void)
+{
+    static uint32_t page_was, midi_was = ~0u, sync_was = ~0u;
+    uint32_t r = mtg_app.io_req;
+    if (r) {
+        mt_io(r, mtg_app.io_slot < NSLOT ? mtg_app.io_slot : 0u, 0u);
+        mtg_app.io_req = 0;
+    }
+    if (mtg_app.cfg_midi_ch != midi_was) { midi_was = mtg_app.cfg_midi_ch; midi_ch = (uint8_t)midi_was; }
+    if (mtg_app.cfg_sync != sync_was) { sync_was = mtg_app.cfg_sync; clock_set_sync(sync_was); }
+    if (page_was == MT_PG_SAVE && mtg_app.page != MT_PG_SAVE &&
+        (mt_cfg.midi_ch != mtg_app.cfg_midi_ch || mt_cfg.sync != mtg_app.cfg_sync))
+        mt_cfg_write();                         /* leaving the page keeps the MIDI channel and the sync */
+    page_was = mtg_app.page;
+}
+static void mt_store_boot(void)
+{
+    mt_cfg_t c;
+    if (!settings_load(&c, sizeof c) && c.ver == 1u) {
+        uint32_t i, ok = 1;
+        for (i = 0; i < NSLOT; i++) ok &= c.slot[i].len <= SLOT_MAX;
+        if (ok) {
+            mt_cfg = c;
+            mtg_app.cfg_midi_ch = c.midi_ch <= 16u ? c.midi_ch : 0u;
+            mtg_app.cfg_sync = c.sync & 1u;
+            mt_cfg_show();
+            if (c.last < NSLOT && c.slot[c.last].len) mt_io(MT_IO_LOAD, c.last, 1u);   /* the last song comes back */
+        }
+    }
+}
+
 static void app_main(void)
 {
     uint32_t t_frame = 0;
     mtg_init();
+    mt_store_boot();
     lcd_fill(0, 0, 240, 240, 0);
     mtg_invalidate();
     for (;;) {
@@ -171,6 +282,7 @@ static void app_main(void)
         midi_poll(0);
         clock_poll();
         mt_midi_out();
+        mt_store_poll();
         mtg_poll();
         if (fm1_ms - t_frame >= 33u) {          /* about 30 fps: LEDs, then the changed bands of the screen */
             t_frame = fm1_ms;

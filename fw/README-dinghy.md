@@ -14,7 +14,14 @@ The identity FM-1_96N is unregistered: Dinghy's docs say there is no registry, s
 
 MIDI (USB and the TRS IN jack): notes in on every channel, pitch bend +-2 semitones, programme change 0..99, all notes
 off; keys and sequencer notes out over USB on channel 1; a MIDI clock leads the sequencer when one arrives (START and
-STOP follow it; the tempo shows in amber). Not yet: channel setting, clock out, sync switch, mod wheel, CC7 volume.
+STOP follow it; the tempo shows in amber). Not yet: clock out, mod wheel, CC7 volume.
+
+Songs: SAVE opens the SAVE page. Keys 1-8 pick one of eight slots, SAVE again writes it, OCT+ loads it (sequencer
+stopped; the sound pauses for a quarter of a second while flash is erased). A song is the programmes you changed, the four
+sequences with their notes, the chorus and sequencer settings (`core/mt_save.c`, tested by `tests/save_test.c`). The last
+song loaded or saved comes back at power-on. KNOB 3 on that page sets the MIDI channel (OMNI, 1-16), KNOB 4 the sync (AUTO
+or INTERNAL); both are kept. Slots are 5 sectors each (`SLOT_SECT` in `dinghy/firmware/src/store.h`, one of our changes
+to Dinghy), at 0x97000-0xBEFFF; the store has its own magic, so another firmware's data in it is ignored and overwritten.
 
 What changed from the Felucca-based firmware: MASTER, the 24-bit scaling, the update path, the boot guard and the crash
 screen are the platform's; the audio block is 256 frames (8 x 32).
