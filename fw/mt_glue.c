@@ -152,6 +152,10 @@ static uint32_t mtg_frame(void)
             h = (h ^ p[x]) * 16777619u;
         if (h != mtg_band[y / 16u]) {
             mtg_band[y / 16u] = h;
+#ifdef MTG_SWAP_PX                                       /* the panel takes RGB565 big-endian (Dinghy's gfx.c swaps too); the */
+            for (x = 0; x < 16u * UI_W; x++)             /* frame is repainted whole every time, so swap the band in place */
+                mtg_fb[y * UI_W + x] = (uint16_t)((p[x] >> 8) | (p[x] << 8));
+#endif
             lcd_blit(0, y, UI_W, 16, p);
             sent++;
         }

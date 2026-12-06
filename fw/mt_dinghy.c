@@ -37,6 +37,7 @@ char *strncpy(char *d, const char *s, unsigned n)
 #define MT_FREESTANDING 1
 #define MT_POOL __attribute__((section(".pool")))
 #define MTG_PLATFORM_MASTER 1
+#define MTG_SWAP_PX 1
 #include "shim.h"
 #include "mt_bank.c"
 #include "mt_synth.c"
