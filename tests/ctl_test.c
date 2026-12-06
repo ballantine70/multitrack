@@ -99,6 +99,23 @@ int main(void)
     enc(MT_E_SELECT, -20); CHECK(A->seq.seq[0].bpm == 100, "speed 100 (%d)", A->seq.seq[0].bpm);
     tap(MT_B_SEQ); tap(MT_B_SEQ); CHECK(A->seq.cur == 1, "SEQ again: sequence B (%d)", A->seq.cur);
     btn(MT_B_GLO, 1); key(6, 100); key(6, 0); btn(MT_B_GLO, 0); CHECK(A->seq.cur == 0, "GLO + key 7: sequence A");
+    /* delay: tempo-tied time, tail after the note, off is silent */
+    tap(MT_B_HOME);
+    A->seq.seq[0].bpm = 120;
+    tap(MT_B_GLO); CHECK(A->page == MT_PG_GLO && A->glo_pg == 0, "GLO page");
+    tap(MT_B_GLO); CHECK(A->glo_pg == 1, "GLO again: delay page");
+    btn(MT_B_GLO, 1); key(0, 100); key(0, 0); btn(MT_B_GLO, 0); CHECK(A->glo_pg == 1, "GLO as a modifier does not flip the page");
+    enc(MT_E_K1, 3); CHECK(A->syn.dly_div == 3, "delay time 1/8. (%d)", A->syn.dly_div);
+    secs(0.05);
+    { int bpm; unsigned prev = 0; for (bpm = 60; bpm <= 240; bpm *= 2) { A->seq.seq[0].bpm = (uint16_t)bpm; secs(0.01); CHECK(prev == 0 || A->syn.dly_t * 2 + 1 >= prev && A->syn.dly_t * 2 <= prev + 1, "tempo halves the time (%d: %u after %u)", bpm, A->syn.dly_t, prev); prev = A->syn.dly_t; } }
+    A->seq.seq[0].bpm = 120; secs(0.01);
+    CHECK(A->syn.dly_t == 16537, "dotted eighth at 120 BPM = 0.375 s (%u)", A->syn.dly_t);
+    enc(MT_E_K1, -9); secs(1.0);
+    energy = 0; key(12, 100); secs(0.1); key(12, 0); { int g; for (g = 0; g < 20; g++) secs(1.0); } energy = 0; secs(1.0);
+    CHECK(energy < 20000, "delay off: no tail (%ld)", energy);
+    enc(MT_E_K1, 4);                                    /* 1/4 */
+    secs(0.2); key(12, 100); secs(0.1); key(12, 0); { int g; for (g = 0; g < 20 && (A->syn.v[0].active + A->syn.v[1].active + A->syn.v[2].active + A->syn.v[3].active + A->syn.v[4].active + A->syn.v[5].active); g++) secs(0.25); } energy = 0; secs(0.4);
+    CHECK(energy > 20000, "delay on: echoes after the note (%ld)", energy);
     printf(bad ? "ctl_test: %d FAILED\n" : "ctl_test: all ok\n", bad);
     free(A);
     return bad != 0;

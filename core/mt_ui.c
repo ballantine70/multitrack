@@ -299,17 +299,30 @@ static void ui_seq(uint16_t *fb, const mt_app_t *a)
 static void ui_glo(uint16_t *fb, const mt_app_t *a)
 {
     int i;
-    ui_header(fb, a, "CHORUS");
-    for (i = 0; i < 2; i++) {
-        int v = i ? a->syn.ch_rate : a->syn.ch_depth, y = 34 + i * 54;
-        ui_text(fb, 8, y, 2, C_MID, i ? "RATE" : "DEPTH");
+    static const char *const DIV[6] = {"OFF", "1/16", "1/8", "1/8.", "1/4", "1/4."};
+    ui_header(fb, a, a->glo_pg ? "DELAY" : "CHORUS");
+    for (i = 0; i < (a->glo_pg ? 3 : 2); i++) {
+        int v, y = 34 + i * 54, max = 15;
+        const char *name;
+        if (a->glo_pg) {
+            v = i == 0 ? a->syn.dly_div : i == 1 ? a->syn.dly_fb : a->syn.dly_lvl;
+            max = i == 0 ? 5 : 15;
+            name = i == 0 ? "TIME" : i == 1 ? "FEEDBK" : "LEVEL";
+        } else {
+            v = i ? a->syn.ch_rate : a->syn.ch_depth;
+            name = i ? "RATE" : "DEPTH";
+        }
+        ui_text(fb, 8, y, 2, C_MID, name);
         ui_recess(fb, 150, y - 4, 84, 25);
-        ui_num7(fb, 160, y - 1, 12, 19, 3, 5, v, 2);
+        if (a->glo_pg && i == 0)
+            ui_text_c(fb, 192, y + 1, 2, C_AMB, DIV[v]);
+        else
+            ui_num7(fb, 160, y - 1, 12, 19, 3, 5, v, 2);
         ui_rect(fb, 8, y + 24, 224, 8, C_PANEL);
-        ui_rect(fb, 8, y + 24, v * 224 / 15, 8, C_RED);
+        ui_rect(fb, 8, y + 24, v * 224 / max, 8, C_RED);
     }
-    ui_text(fb, 8, 150, 1, C_DIM, "FM-MULTITRACK FOR THE FM-1");
-    ui_text(fb, 8, 164, 1, C_DIM, "SOUND VALUES UNCALIBRATED");
+    ui_text(fb, 8, 198, 1, C_DIM, a->glo_pg ? "GLO AGAIN: CHORUS" : "GLO AGAIN: DELAY");
+    ui_text(fb, 8, 210, 1, C_DIM, "FM-MULTITRACK FOR THE FM-1");
     ui_msg(fb, a);
 }
 

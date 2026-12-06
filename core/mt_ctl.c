@@ -40,7 +40,7 @@ typedef struct { uint8_t type, id; int16_t val; } mt_ev_t;   /* BTN: val 1 down 
 typedef struct {
     mt_synth_t syn;
     mts_t seq;
-    uint8_t page, sel_track, row, col;
+    uint8_t page, sel_track, row, col, glo_pg, glo_used, glo_flip;   /* GLO page 0 chorus, 1 delay */
     uint8_t rec_used;                     /* REC was used as a modifier since it went down */
     int8_t octave;
     uint8_t append_to;
@@ -177,6 +177,15 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
         }
         return;
     }
+    if (b == MT_B_GLO) {                              /* GLO again on its page flips chorus / delay, unless it was a modifier */
+        if (down) {
+            a->glo_used = 0;
+            a->glo_flip = a->page == MT_PG_GLO;
+            a->page = MT_PG_GLO;
+        } else if (a->glo_flip && !a->glo_used)
+            a->glo_pg ^= 1u;
+        return;
+    }
     if (!down)
         return;
     switch (b) {
@@ -217,7 +226,6 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
             app_msg(a, "SAVING");
         }
         break;
-    case MT_B_GLO: a->page = MT_PG_GLO; break;
     case MT_B_SEQ:
         if (a->page == MT_PG_SEQ)
             mts_select(q, (q->cur + 1u) & 3u);
@@ -265,6 +273,7 @@ static void app_key(mt_app_t *a, uint32_t idx, uint32_t vel, int on)
         return;
     }
     if (app_held(a, MT_B_GLO)) {                      /* modifier keys: tracks 1..6, sequences A..D */
+        a->glo_used = 1;
         if (!on)
             return;
         if (idx < 6)
@@ -335,6 +344,12 @@ static void app_enc(mt_app_t *a, uint32_t e, int32_t s)
         if (e == MT_E_K4) a->cfg_sync = (uint8_t)app_clampi((int32_t)a->cfg_sync + s, 0, 1);
         break;
     case MT_PG_GLO:
+        if (a->glo_pg) {                              /* delay: time, feedback, level */
+            if (e == MT_E_K1) a->syn.dly_div = (uint8_t)app_clampi((int32_t)a->syn.dly_div + s, 0, 5);
+            if (e == MT_E_K2) a->syn.dly_fb = (uint8_t)app_clampi((int32_t)a->syn.dly_fb + s, 0, 15);
+            if (e == MT_E_K3) a->syn.dly_lvl = (uint8_t)app_clampi((int32_t)a->syn.dly_lvl + s, 0, 15);
+            return;
+        }
         if (e == MT_E_K1) a->syn.ch_depth = (uint8_t)app_clampi((int32_t)a->syn.ch_depth + s, 0, 15);
         if (e == MT_E_K2) a->syn.ch_rate = (uint8_t)app_clampi((int32_t)a->syn.ch_rate + s, 0, 15);
         break;
@@ -399,6 +414,7 @@ static int32_t app_click(mt_app_t *a)
 static void app_audio(mt_app_t *a, int32_t *l, int32_t *r, uint32_t n)
 {
     uint32_t off, k;
+    syn_set_delay_tempo(&a->syn, a->ext_bpm ? a->ext_bpm : (uint32_t)a->seq.seq[a->seq.cur].bpm * 10u);
     for (off = 0; off + CTL <= n; off += CTL) {
         mts_run(&a->seq, CTL, APP_FS);
         syn_render(&a->syn, l + off, r + off, CTL);
