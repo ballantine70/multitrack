@@ -17,7 +17,11 @@
 static const uint8_t MTG_BTN[MT_NB] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1};   /* FX SCL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY REC OCT- OCT+ */
 static const uint8_t MTG_ENC[MT_NE] = {0, 1, 6, 2, 3, 4, 5};                              /* SELECT ALGO PRESET K1..K4 */
 #define MTG_NKEY 27u                  /* F3 .. G5 */
-#define MTG_KEY_BASE 14u              /* matrix ids 14..40 */
+#ifdef KEY_LED
+#define MTG_KEY_LED(k) KEY_LED(k)     /* the platform names the key LED ids (Dinghy's platform.c) */
+#else
+#define MTG_KEY_LED(k) (14u + (k))    /* matrix ids 14..40 */
+#endif
 #define MTG_VEL 100
 
 static mt_app_t mtg_app MT_POOL;
@@ -26,7 +30,9 @@ static uint32_t mtg_band[UI_H / 16];  /* hash of each 16-line band as last sent 
 static mt_ev_t mtg_q[64];
 static volatile uint32_t mtg_qw, mtg_qr;
 static uint32_t mtg_keys_prev;       /* debounced note keys at the last poll */
+#ifndef MTG_PLATFORM_MASTER
 static uint32_t mtg_master_q12 = 2048;
+#endif
 static uint32_t mtg_dropped;
 
 static void mtg_put(uint32_t type, uint32_t id, int32_t val)
@@ -67,6 +73,7 @@ static void mtg_poll(void)
             mtg_put(MT_EV_ENC, b, s);
 }
 
+#ifndef MTG_PLATFORM_MASTER           /* (on Dinghy's platform.c the MASTER pot and the 24-bit scaling are the platform's) */
 /* the MASTER pot: 0..1023 -> a squared curve, Q12 */
 static void mtg_master(void)
 {
@@ -79,7 +86,10 @@ static void mtg_master(void)
     }
 }
 
-/* audio interrupt: n stereo frames (multiple of CTL) of 24-bit-aligned samples, interleaved */
+#endif
+
+/* audio interrupt: n stereo frames (multiple of CTL), interleaved. Own HAL: 24-bit-aligned samples, master applied here.
+ * MTG_PLATFORM_MASTER: Q15 samples are ADDED to the buffer (it arrives zeroed); the platform applies MASTER and clips. */
 static void mtg_audio(int32_t *out, uint32_t n)
 {
     uint32_t i, off;
@@ -93,10 +103,15 @@ static void mtg_audio(int32_t *out, uint32_t n)
         for (i = 0; i < CTL; i++) l[i] = r[i] = 0;
         app_audio(&mtg_app, l, r, CTL);
         for (i = 0; i < CTL; i++) {
+#ifdef MTG_PLATFORM_MASTER
+            out[2u * (off + i)] += softclip(l[i]);
+            out[2u * (off + i) + 1u] += softclip(r[i]);
+#else
             int32_t a = (softclip(l[i]) * (int32_t)mtg_master_q12) >> 12;
             int32_t c = (softclip(r[i]) * (int32_t)mtg_master_q12) >> 12;
             out[2u * (off + i)] = a * 128;                /* Q15 -> 24 bit, -6 dBFS ceiling (Felucca's OUT_SHIFT) */
             out[2u * (off + i) + 1u] = c * 128;
+#endif
         }
     }
 }
@@ -121,7 +136,7 @@ static void mtg_leds(void)
         fm1_led_key(MTG_BTN[b], (int)on);
     }
     for (k = 0; k < MTG_NKEY; k++)
-        fm1_led_key(MTG_KEY_BASE + k, (int)((mtg_keys_prev >> k) & 1u));
+        fm1_led_key(MTG_KEY_LED(k), (int)((mtg_keys_prev >> k) & 1u));
 }
 
 /* repaint, sending only the 16-line bands that changed. Returns the number sent. */

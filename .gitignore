@@ -4,3 +4,5 @@ out/
 *.wav
 *.ppm
 build/
+dinghy/build/
+dinghy/firmware/app/

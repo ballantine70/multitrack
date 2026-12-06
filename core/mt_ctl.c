@@ -60,7 +60,7 @@ static void app_seq_cb(void *ctx, int kind, int track, int note, int vel)
     switch (kind) {
     case MTS_EV_ON: syn_seq_on(&a->syn, (uint32_t)track, (uint32_t)note, (uint32_t)vel, a->seq.seq[a->seq.cur].prog[track]); break;
     case MTS_EV_OFF: syn_seq_off(&a->syn, (uint32_t)track, (uint32_t)note); break;
-    case MTS_EV_CLICK: a->click_t = 800; a->click_acc = note ? 0x10000u : 0x0u; break;   /* note = accent */
+    case MTS_EV_CLICK: a->click_t = 800; a->click_acc = note ? (1u << 16) : 0x0u; break;   /* note = accent */
     case MTS_EV_FULL: app_msg(a, "MEMORY FULL"); break;
     default: break;
     }
@@ -291,7 +291,7 @@ static int32_t app_click(mt_app_t *a)
     int32_t y;
     if (!a->click_t)
         return 0;
-    a->click_acc += a->click_acc & 0x10000u ? 0x2AAAu : 0x1C71u;     /* higher pitch on the accent */
+    a->click_acc += a->click_acc & (1u << 16) ? 0x2AAAu : 0x1C71u;     /* higher pitch on the accent */
     y = (int32_t)((a->click_acc & 0xFFFFu) < 0x8000u ? 1 : -1) * (int32_t)(a->click_t * 4u);
     a->click_t--;
     return y;
