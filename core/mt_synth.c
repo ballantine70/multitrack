@@ -24,6 +24,7 @@ typedef struct {
     uint32_t wp, lfo;
     uint8_t ch_rate, ch_depth;           /* the panel's Rate and Depth (not programmed): 0..15 */
     uint8_t unison_voice;                /* the voice a unison note plays on (0xFF none) */
+    int16_t bend;                        /* pitch bend, 1/16 semitone, every voice (MIDI) */
 } mt_synth_t;
 
 static void syn_init(mt_synth_t *s)
@@ -62,13 +63,21 @@ static uint32_t syn_alloc(mt_synth_t *s, uint32_t owner)
     return best;
 }
 
+static void syn_set_bend(mt_synth_t *s, int32_t b16)
+{
+    uint32_t i;
+    s->bend = (int16_t)b16;
+    for (i = 0; i < SYN_NV; i++)
+        s->v[i].bend = s->bend;
+}
+
 static void syn_start(mt_synth_t *s, uint32_t i, uint32_t owner, uint32_t prog, uint32_t note, uint32_t vel)
 {
     s->prog[i] = (uint8_t)prog;
     s->owner[i] = (uint8_t)owner;
     s->note[i] = (uint8_t)note;
     s->age[i] = s->clock++;
-    s->v[i].bend = 0;
+    s->v[i].bend = s->bend;
     mt_note_on(&s->bank.p[prog], &s->v[i], note, vel);
 }
 

@@ -5,6 +5,8 @@
  *   cc -O2 -std=c99 -Wall -Wno-unused-function -I ext -I core -I fw -o out/fm1_sim fw/hostsim.c -lm && out/fm1_sim */
 #include <stdio.h>
 #include <stdlib.h>
+static unsigned out_n, out_on, out_off;
+#define MT_NOTE_OUT(on, note, vel) do { out_n++; if (on) out_on++; else out_off++; } while (0)
 #include "shim.h"
 #include "mt_bank.c"
 #include "mt_synth.c"
@@ -149,6 +151,42 @@ int main(void)
     pot = 1023; for (i = 0; i < 60; i++) mtg_master();
     peak = 0; run_ms(200); CHECK(peak > 200, "pot at max is louder (%d)", peak);
     keyoff(14);
+
+    /* MIDI events: notes, programme change, bend, panic, notes out, external clock */
+    {
+        int32_t pk;
+        unsigned o0 = out_n;
+        mtg_put(MT_EV_PROG, 41, 0); run_ms(20);
+        CHECK(mtg_app.syn.live_prog == 41, "MIDI programme change (%u)", (unsigned)mtg_app.syn.live_prog);
+        mtg_put(MT_EV_PROG, 120, 0); run_ms(20);
+        CHECK(mtg_app.syn.live_prog == 41, "a programme above 99 is ignored");
+        mtg_put(MT_EV_NOTE, 60, 90); peak = 0; run_ms(200);
+        CHECK(peak > 100, "a MIDI note sounds (%d)", peak);
+        mtg_put(MT_EV_BEND, 0, 32); run_ms(20);
+        CHECK(mtg_app.syn.bend == 32, "bend reaches the synth (%d)", (int)mtg_app.syn.bend);
+        mtg_put(MT_EV_BEND, 0, 0); run_ms(20);
+        mtg_put(MT_EV_NOTE, 255, 0); run_ms(20);                 /* panic */
+        CHECK(mtg_app.route[60] == 0, "panic frees the note");
+        run_ms(1500); pk = 0; peak = 0; run_ms(100); pk = peak;
+        CHECK(pk < 64, "and the sound dies away (%d)", pk);
+        keyon(14); run_ms(20); keyoff(14); run_ms(20);
+        CHECK(out_n - o0 >= 2 && out_on >= 1 && out_off >= 1, "panel keys go out as notes (%u events)", out_n - o0);
+        mtg_put(MT_EV_NOTE, 62, 0); run_ms(20);                  /* a stray off: harmless */
+        /* external clock: the sequencer's own clock steps aside and mts_clock moves it 4 ticks per MIDI clock */
+        mtg_app.seq.ext = 1;
+        keyon(14); keyoff(14);
+        {
+            uint32_t pos0, k;
+            mts_t *q = &mtg_app.seq;
+            q->seq[q->cur].len = 96; q->mode = MTS_PLAY; q->pos = 0; q->acc = 0;
+            run_ms(200);
+            CHECK(q->pos == 0, "ext: no internal ticks (%u)", (unsigned)q->pos);
+            pos0 = q->pos;
+            for (k = 0; k < 6; k++) mts_clock(q);
+            CHECK(q->pos == pos0 + 24, "ext: 6 MIDI clocks = 24 ticks (%u)", (unsigned)(q->pos - pos0));
+            q->ext = 0; mts_stop(q);
+        }
+    }
 
     if (wav) { uint32_t v, bytes = wav_n * 4u; uint8_t h[44] = {'R','I','F','F'}; uint16_t a = 1, ch = 2, ba = 4, bits = 16; uint32_t sr = 44100, br = 44100 * 4;
         v = 36 + bytes; memcpy(h + 4, &v, 4); memcpy(h + 8, "WAVEfmt ", 8); v = 16; memcpy(h + 16, &v, 4);
