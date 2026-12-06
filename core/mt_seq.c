@@ -303,13 +303,13 @@ static void mts_stop(mts_t *s)
 }
 
 /* Record + Start: erase the selected sequence, wait for the first note (the metronome runs) */
-static void mts_record_basic(mts_t *s)
+static void mts_record_basic(mts_t *s, uint32_t trk)
 {
     uint32_t q = s->cur;
     if (s->mode != MTS_STOP)
         return;
     mts_erase_seq(s, q);
-    s->armed = 1;                                    /* track 1 */
+    s->armed = (uint8_t)(1u << (trk % MTS_NTRK));    /* the chosen track */
     s->mode = MTS_REC_WAIT;
     s->mclk = 0;
     s->pos = 0;

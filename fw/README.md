@@ -40,7 +40,7 @@ Does: the 6-voice engine, chorus, unison, 6-track sequencer, all 100 programmes,
 band updates, button/key LEDs, MASTER pot.
 
 Does not: SAVE to flash (the SAVE button shows a message only), MIDI in/out and USB audio (no USB or UART code is included),
-stack/split (SCL), key velocity or aftertouch (fixed velocity 100), CPU-load display. The engine runs at 44100 Hz against the
+key velocity or aftertouch (fixed velocity 100), CPU-load display. The engine runs at 44100 Hz against the
 codec's 44117.6 Hz (0.7 cent sharp). Render cost on the AC79 is unmeasured: if the audio glitches, watch `mt_max_us` and
 `mt_late` (in `mt_fm1.c`) with Felucca's `fm1t memr`; 128 frames is 2.9 ms.
 

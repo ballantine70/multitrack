@@ -39,7 +39,7 @@ int main(void)
 
     /* basic track, autocorrect 16 (24 ticks): notes played a little early / late land on the grid */
     mts_set_ac(s, MTS_AC_16);
-    mts_record_basic(s);
+    mts_record_basic(s, 0);
     CHECK(s->mode == MTS_REC_WAIT, "waiting for the first note");
     ticks(s, 200);                                              /* the metronome runs, nothing recorded yet */
     CHECK(s->seq[0].len == 0 && clicks >= 2, "metronome while waiting (%d clicks)", clicks);
@@ -123,7 +123,7 @@ int main(void)
 
     /* hi-res: no correction, ending as played */
     mts_set_ac(s, MTS_AC_HI);
-    mts_record_basic(s);
+    mts_record_basic(s, 0);
     mts_key(s, 60, 100, 1); ticks(s, 7); mts_key(s, 60, 0, 0);
     ticks(s, 13); mts_key(s, 61, 100, 1); ticks(s, 5); mts_key(s, 61, 0, 0);
     ticks(s, 12);
@@ -139,7 +139,7 @@ int main(void)
     /* triplet grids */
     mts_set_ac(s, MTS_AC_8T);
     mts_select(s, 1);
-    mts_record_basic(s);
+    mts_record_basic(s, 0);
     ticks(s, 1); mts_key(s, 60, 100, 1); mts_key(s, 60, 0, 0);
     ticks(s, 45); mts_key(s, 62, 100, 1); ticks(s, 3); mts_key(s, 62, 0, 0);
     ticks(s, 10); mts_stop(s);
@@ -154,7 +154,7 @@ int main(void)
     mts_erase_seq(s, 1); mts_erase_seq(s, 0);
     mts_set_ac(s, MTS_AC_HI);
     mts_select(s, 2);
-    mts_record_basic(s);
+    mts_record_basic(s, 0);
     for (i = 0; i < 1700; i++) { mts_key(s, 60, 100, 1); ticks(s, 1); mts_key(s, 60, 0, 0); ticks(s, 1); }
     CHECK(s->used == MTS_MAXNOTES && fulls >= 1, "full at %u, %d full events", s->used, fulls);
     mts_stop(s);

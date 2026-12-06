@@ -21,12 +21,12 @@ PLAY start/stop (REC held: record a new basic track; in overdub with REC held: t
 keys: track switches (arm when recording, mute when playing), keys 7..10 sequences A..D - REC held + first six keys: erase track - SEQ held + REC:
 append to the sequence on KNOB 2 - OCT-/OCT+ octave - SELECT speed - ALGORITHM track - PRESETS programme (keyboard, or the selected track on the
 SEQ page) - KNOB 1..4: HOME cutoff, resonance, filter env, release; EDIT row, column, value, value x4; SEQ autocorrect, append-to; GLO chorus depth, rate.
-SCL is reserved for stack/split. SAVE sets `app.save_req` (the platform persists the bank).
+SCL selects the track (the record track while recording). SAVE sets `app.save_req` (the platform persists the bank).
 
 ## Not done / not known
 - Programmes 00..99 (as on the original's display and the manual's sheets) are the original Set A, transcribed by hand from the handwritten sheets in the owner's manual (p.72 on). A blank cell is 0. Handwriting that was doubtful is listed in `notes.txt`; value maps (cutoff, envelope times) are still uncalibrated against hardware. Set B and the sysex dumps are not used.
 - Every value-to-Hz / seconds / octave map is a guess until compared with a real unit (list in `core/mt_core.c`, `mt_tables.h`).
-- Not implemented: stack/split, MIDI in/out and clock (`app_midi_note` exists), tape/sysex dump, footswitch, transpose, tuning, programme save to flash.
+- Not implemented: MIDI in/out and clock (`app_midi_note` exists), tape/sysex dump, footswitch, transpose, tuning, programme save to flash.
 - Unison is six oscillators into one filter, not six voices. Chorus is mine (about 9 ms delay), depth and rate are panel-style knobs.
 - Sequencer tick resolution is the 32-sample audio block. Autocorrect moves note starts only.
 - The FM-1 port (drivers, audio, screen, panel scan, flash) is not written. Felucca's `firmware/bsp` and `hal` are the likely base.

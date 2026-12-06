@@ -7,7 +7,7 @@
  *   PLAY            start / stop (REC held: record a new basic track; in overdub with REC held: truncate here)
  *   REC             record switch (tap): into overdub from play, out of overdub; held with PLAY / a track key / SEQ: see those
  *   HOME EDIT       pages; EDIT again steps the matrix row A..D;  SEQ page again steps the sequence A..D
- *   ENV LFO         EDIT page on row C (filter) / row B (LFO, oscillator envelope);  SCL reserved (stack / split)
+ *   ENV LFO         EDIT page on row C (filter) / row B (LFO, oscillator envelope);  SCL steps the track (record track while recording)
  *   FX              chorus on / off in the programme
  *   ARP             metronome on / off
  *   SAVE            opens the SAVE page; keys 1..8 pick one of eight song slots, SAVE again writes it, OCT+ loads it (stopped only).
@@ -136,6 +136,7 @@ static void app_track_switch(mt_app_t *a, uint32_t t)
     mts_t *q = &a->seq;
     if (q->mode >= MTS_REC_WAIT) {                    /* in record: arm / disarm */
         int on = !((q->armed >> t) & 1u);
+        a->sel_track = (uint8_t)t;
         if (on)
             q->seq[q->cur].prog[t] = a->syn.live_prog;   /* the track takes the keyboard's programme */
         mts_arm(q, t, on);
@@ -155,8 +156,13 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
     if (b == MT_B_REC) {
         if (down)
             a->rec_used = 0;
-        else if (!a->rec_used)
-            mts_record_btn(q);
+        else if (!a->rec_used) {
+            if (q->mode == MTS_STOP && !q->seq[q->cur].len) {   /* empty sequence: record on the selected track */
+                mts_record_basic(q, a->sel_track);
+                q->seq[q->cur].prog[a->sel_track] = a->syn.live_prog;
+            } else
+                mts_record_btn(q);
+        }
         return;
     }
     if (!down)
@@ -170,7 +176,20 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
         break;
     case MT_B_LFO: a->page = MT_PG_EDIT; a->row = 1; break;
     case MT_B_ENV: a->page = MT_PG_EDIT; a->row = 2; break;
-    case MT_B_SCL: app_msg(a, "STACK/SPLIT: NOT YET"); break;
+    case MT_B_SCL: {                                  /* track select: the record track while recording */
+        static char m[] = "TRACK 1";
+        a->sel_track = (uint8_t)((a->sel_track + 1u) % 6u);
+        if (q->mode == MTS_REC_WAIT || q->mode == MTS_OVERDUB) {
+            q->seq[q->cur].prog[a->sel_track] = a->syn.live_prog;
+            for (uint32_t t = 0; t < 6; t++)
+                if (t != a->sel_track)
+                    mts_arm(q, t, 0);
+            mts_arm(q, a->sel_track, 1);
+        }
+        m[6] = (char)('1' + a->sel_track);
+        app_msg(a, m);
+        break;
+    }
     case MT_B_FX: app_patch(a)->chorus ^= 1u; break;
     case MT_B_ARP: q->metro ^= 1u; app_msg(a, q->metro ? "METRONOME ON" : "METRONOME OFF"); break;
     case MT_B_SAVE:
@@ -196,8 +215,8 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
         if (app_held(a, MT_B_REC)) {
             a->rec_used = 1;
             if (q->mode == MTS_STOP) {
-                mts_record_basic(q);
-                q->seq[q->cur].prog[0] = a->syn.live_prog;   /* the basic track (track 1) takes the keyboard's programme */
+                mts_record_basic(q, a->sel_track);
+                q->seq[q->cur].prog[a->sel_track] = a->syn.live_prog;   /* the track takes the keyboard's programme */
             } else if (q->mode == MTS_OVERDUB)
                 mts_truncate(q);
         } else if (q->mode == MTS_STOP) {
