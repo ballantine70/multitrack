@@ -1,0 +1,9 @@
+# 14 amp peak scribbled out on sheet; stored 0
+# 37 coarse reads 45 on sheet
+# 46 coarse written like 29 (taken as 24); this hand's 4 resembles 9, so 46 cutoff 69 / release 19 may be 64 / 14. Also check other 9s
+# 69 chorus field blank (OFF); coarse reads 27
+# 76 no LFO waveform marked on sheet
+# 83 chorus field blank (OFF)
+# 86 coarse reads 23 (maybe 24)
+# 94 coarse reads 29 (taken as 24); D decay/release 29 as read
+# 99 LFO amount shows bleed-through ghost; stored 0

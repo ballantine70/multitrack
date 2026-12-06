@@ -1,0 +1,26 @@
+--- a/tools/build.py	2026-11-30 14:25:17.856659891 +0000
++++ b/tools/build.py	2026-11-30 14:25:17.871849492 +0000
+@@ -202,7 +202,11 @@
+ 
+ 
+ def build_app():
+-    flags = [*CFLAGS, *HAL_INC, "-Ifirmware/src", "-Ibuild/gen"]
++    # FELUCCA_ENTRY: another unity file (relative to the repository root) instead of firmware/src/felucca.c, with
++    # FELUCCA_INC (colon-separated directories, searched first): how a different application is built on this HAL
++    entry = SRC / os.environ.get("FELUCCA_ENTRY", "firmware/src/felucca.c")
++    extra = [f"-I{p}" for p in os.environ.get("FELUCCA_INC", "").split(":") if p]
++    flags = [*extra, *CFLAGS, *HAL_INC, "-Ifirmware/src", "-Ibuild/gen"]
+     for flag in ("FELUCCA_FLASH", "FELUCCA_OTA", "FELUCCA_OTA_DRYRUN", "FELUCCA_OTA_RAMONLY", "FELUCCA_CDC",
+                  "FELUCCA_UART", "FELUCCA_UAC", "FELUCCA_UAC_TONE", "FELUCCA_UAC_48K", "FELUCCA_ICONS", "FELUCCA_SLICE", "FELUCCA_FM4",
+                  "FELUCCA_CDC_DEFAULT", "FELUCCA_UAC_AS_FIRST", "FELUCCA_UAC_MIDI_LAST", "FELUCCA_CPU2", "FELUCCA_ADPCM"):
+@@ -219,8 +223,8 @@
+     # marked minsize (tools/size_fns.py), then the IR is compiled at -Os. FELUCCA_SIZE=0: -Os everywhere
+     size = os.environ.get("FELUCCA_SIZE") != "0"
+     cmain = (("cc", *flags, "-S", "-emit-llvm", "-Xclang", "-disable-llvm-optzns", "-c",
+-              FW / "src" / "felucca.c", "-o", OUT / "felucca.ll") if size else
+-             ("cc", *flags, "-c", FW / "src" / "felucca.c", "-o", OUT / "felucca.o"))
++              entry, "-o", OUT / "felucca.ll") if size else
++             ("cc", *flags, "-c", entry, "-o", OUT / "felucca.o"))
+     (OUT / "fm1_cpu1.o").unlink(missing_ok=True)
+     tc_all(("cc", "-c", hal_file("crt0.S"), "-o", OUT / "crt0.o"),
+            ("cc", "-c", hal_file("fm1_vec.S"), "-o", OUT / "fm1_vec.o"),

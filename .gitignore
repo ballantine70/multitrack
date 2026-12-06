@@ -1,0 +1,6 @@
+out/
+*.tgz
+*.o
+*.wav
+*.ppm
+build/

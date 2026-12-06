@@ -1,0 +1,317 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* The Multi-Trak application: the FM-1's panel mapped onto the Multi-Trak's functions. No hardware in here: the platform
+ * (host/ or the FM-1 port) turns its buttons, keys and knobs into mt_ev_t, calls app_audio() for samples and
+ * reads the state to draw the screen (mt_ui.c). Include after mt_synth.c and mt_seq.c.
+ *
+ *  PANEL MAP (printed FM-1 labels)                       Multi-Trak function
+ *   PLAY            start / stop (REC held: record a new basic track; in overdub with REC held: truncate here)
+ *   REC             record switch (tap): into overdub from play, out of overdub; held with PLAY / a track key / SEQ: see those
+ *   HOME EDIT       pages; EDIT again steps the matrix row A..D;  SEQ page again steps the sequence A..D
+ *   ENV LFO         EDIT page on row C (filter) / row B (LFO, oscillator envelope);  SCL reserved (stack / split)
+ *   FX              chorus on / off in the programme
+ *   ARP             metronome on / off
+ *   SAVE            store the bank (platform's job: app.save_req)
+ *   GLO             held with the first six keys: track switches (arm in record, mute in play), keys 7..10: sequence A..D
+ *   REC held        first six keys erase track 1..6; with SEQ held, REC appends the sequence to the one set on KNOB 2
+ *   OCT- OCT+       keyboard octave (both: reset)
+ *   SELECT          speed (BPM)      ALGORITHM  track 1..6      PRESETS  programme 00..99 (keyboard, or the track on SEQ)
+ *   KNOB 1..4       HOME: cutoff, resonance, filter env, release   EDIT: row, column, value, value x4
+ *                   SEQ: autocorrect, append-to, -, -               GLO: chorus depth, chorus rate, -, -
+ *   MASTER          volume (the platform's)
+ *  Keys: the first key is F3 (note 53): idx 0.. semitones up. */
+#ifndef MT_CTL_C
+#define MT_CTL_C
+
+enum { MT_B_FX, MT_B_SCL, MT_B_ENV, MT_B_LFO, MT_B_EDIT, MT_B_GLO, MT_B_HOME, MT_B_SAVE, MT_B_ARP, MT_B_SEQ, MT_B_PLAY,
+       MT_B_REC, MT_B_OCTDN, MT_B_OCTUP, MT_NB };
+enum { MT_E_SELECT, MT_E_ALGO, MT_E_PRESET, MT_E_K1, MT_E_K2, MT_E_K3, MT_E_K4, MT_NE };
+enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC };
+enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO };
+typedef struct { uint8_t type, id; int16_t val; } mt_ev_t;   /* BTN: val 1 down 0 up; KEY: val velocity, 0 up; ENC: val steps */
+
+#define APP_KEY0 53
+#define APP_FS 44100u
+typedef struct {
+    mt_synth_t syn;
+    mts_t seq;
+    uint8_t page, sel_track, row, col;
+    uint8_t rec_used;                     /* REC was used as a modifier since it went down */
+    int8_t octave;
+    uint8_t append_to;
+    uint8_t route[128];                   /* note -> 0 none, 1..6 a track + 1, 7 live */
+    uint8_t save_req;
+    uint16_t held_btn;                    /* bit mask of the buttons held (MT_B_*) */
+    char msg[24];
+    uint16_t msg_t;                       /* frames the message stays */
+    uint32_t click_t, click_acc;          /* metronome blip */
+    uint32_t t_samples;
+} mt_app_t;
+
+static void app_msg(mt_app_t *a, const char *m)
+{
+    strncpy(a->msg, m, sizeof a->msg - 1);
+    a->msg[sizeof a->msg - 1] = 0;
+    a->msg_t = 90;
+}
+
+static void app_seq_cb(void *ctx, int kind, int track, int note, int vel)
+{
+    mt_app_t *a = (mt_app_t *)ctx;
+    switch (kind) {
+    case MTS_EV_ON: syn_seq_on(&a->syn, (uint32_t)track, (uint32_t)note, (uint32_t)vel, a->seq.seq[a->seq.cur].prog[track]); break;
+    case MTS_EV_OFF: syn_seq_off(&a->syn, (uint32_t)track, (uint32_t)note); break;
+    case MTS_EV_CLICK: a->click_t = 800; a->click_acc = note ? 0x10000u : 0x0u; break;   /* note = accent */
+    case MTS_EV_FULL: app_msg(a, "MEMORY FULL"); break;
+    default: break;
+    }
+}
+
+static void app_init(mt_app_t *a)
+{
+    memset(a, 0, sizeof *a);
+    syn_init(&a->syn);
+    mts_init(&a->seq, app_seq_cb, a);
+}
+
+static inline mt_patch_t *app_patch(mt_app_t *a) { return &a->syn.bank.p[a->syn.live_prog]; }
+static inline int app_held(const mt_app_t *a, uint32_t b) { return (a->held_btn >> b) & 1u; }
+
+/* the field the editor is on, and the largest value it takes */
+static const uint8_t APP_MAX[41] = {
+    48, 31, 1, 1, 1, 1, 63, 1, 15, 31,        15, 31, 1, 1, 15, 1, 31, 31, 15, 31,
+    127, 63, 1, 63, 15, 1, 31, 31, 15, 31,    2, 15, 15, 15, 1, 15, 31, 31, 15, 31,    1};
+static void app_edit_value(mt_app_t *a, uint32_t idx, int32_t d)
+{
+    uint8_t *f = (uint8_t *)app_patch(a) + idx;
+    int32_t v = (int32_t)*f + d;
+    *f = (uint8_t)(v < 0 ? 0 : v > APP_MAX[idx] ? APP_MAX[idx] : v);
+}
+
+static uint32_t app_track_playing(const mt_app_t *a) { return a->seq.mode == MTS_PLAY || a->seq.mode == MTS_OVERDUB; }
+
+static void app_note(mt_app_t *a, uint32_t note, uint32_t vel, int on)
+{
+    if (note > 127)
+        return;
+    if (!on) {
+        uint8_t r = a->route[note];
+        if (r >= 1 && r <= 6) {
+            mts_key(&a->seq, (int)note, 0, 0);
+            syn_seq_off(&a->syn, r - 1u, note);
+        } else if (r == 7)
+            syn_live_off(&a->syn, note);
+        a->route[note] = 0;
+        return;
+    }
+    {
+        int t = mts_key(&a->seq, (int)note, (int)vel, 1);
+        if (t >= 0) {                                 /* recorded: it sounds on the track's voice and programme */
+            a->route[note] = (uint8_t)(t + 1);
+            syn_seq_on(&a->syn, (uint32_t)t, note, vel, a->seq.seq[a->seq.cur].prog[t]);
+        } else {
+            a->route[note] = 7;
+            syn_live_on(&a->syn, note, vel);
+        }
+    }
+}
+
+static void app_track_switch(mt_app_t *a, uint32_t t)
+{
+    mts_t *q = &a->seq;
+    if (q->mode >= MTS_REC_WAIT) {                    /* in record: arm / disarm */
+        int on = !((q->armed >> t) & 1u);
+        if (on)
+            q->seq[q->cur].prog[t] = a->syn.live_prog;   /* the track takes the keyboard's programme */
+        mts_arm(q, t, on);
+    } else {                                          /* playback: the track's mix */
+        uint8_t mix = q->seq[q->cur].mix;
+        mts_set_mix(q, mix ^ (1u << t));
+    }
+}
+
+static void app_button(mt_app_t *a, uint32_t b, int down)
+{
+    mts_t *q = &a->seq;
+    if (down)
+        a->held_btn |= (uint16_t)(1u << b);
+    else
+        a->held_btn &= (uint16_t)~(1u << b);
+    if (b == MT_B_REC) {
+        if (down)
+            a->rec_used = 0;
+        else if (!a->rec_used)
+            mts_record_btn(q);
+        return;
+    }
+    if (!down)
+        return;
+    switch (b) {
+    case MT_B_HOME: a->page = MT_PG_HOME; break;
+    case MT_B_EDIT:
+        if (a->page == MT_PG_EDIT)
+            a->row = (uint8_t)((a->row + 1u) & 3u);
+        a->page = MT_PG_EDIT;
+        break;
+    case MT_B_LFO: a->page = MT_PG_EDIT; a->row = 1; break;
+    case MT_B_ENV: a->page = MT_PG_EDIT; a->row = 2; break;
+    case MT_B_SCL: app_msg(a, "STACK/SPLIT: NOT YET"); break;
+    case MT_B_FX: app_patch(a)->chorus ^= 1u; break;
+    case MT_B_ARP: q->metro ^= 1u; app_msg(a, q->metro ? "METRONOME ON" : "METRONOME OFF"); break;
+    case MT_B_SAVE: a->save_req = 1; app_msg(a, "SAVED"); break;
+    case MT_B_GLO: a->page = MT_PG_GLO; break;
+    case MT_B_SEQ:
+        if (a->page == MT_PG_SEQ)
+            mts_select(q, (q->cur + 1u) & 3u);
+        a->page = MT_PG_SEQ;
+        break;
+    case MT_B_PLAY:
+        if (app_held(a, MT_B_REC)) {
+            a->rec_used = 1;
+            if (q->mode == MTS_STOP) {
+                mts_record_basic(q);
+                q->seq[q->cur].prog[0] = a->syn.live_prog;   /* the basic track (track 1) takes the keyboard's programme */
+            } else if (q->mode == MTS_OVERDUB)
+                mts_truncate(q);
+        } else if (q->mode == MTS_STOP) {
+            mts_start(q);
+        } else {
+            mts_stop(q);
+            syn_all_off(&a->syn);
+        }
+        break;
+    case MT_B_OCTDN:
+        if (app_held(a, MT_B_OCTUP)) a->octave = 0; else if (a->octave > -3) a->octave--;
+        break;
+    case MT_B_OCTUP:
+        if (app_held(a, MT_B_OCTDN)) a->octave = 0; else if (a->octave < 3) a->octave++;
+        break;
+    default: break;
+    }
+}
+
+static void app_key(mt_app_t *a, uint32_t idx, uint32_t vel, int on)
+{
+    mts_t *q = &a->seq;
+    if (app_held(a, MT_B_GLO)) {                      /* modifier keys: tracks 1..6, sequences A..D */
+        if (!on)
+            return;
+        if (idx < 6)
+            app_track_switch(a, idx);
+        else if (idx < 10)
+            mts_select(q, idx - 6u);
+        return;
+    }
+    if (app_held(a, MT_B_REC) && idx < 6) {           /* erase */
+        a->rec_used = 1;
+        if (q->mode == MTS_STOP) {
+            if (on)
+                mts_erase_track(q, q->cur, idx);
+        } else if (q->mode == MTS_OVERDUB) {
+            mts_erase_hold(q, on ? (int)idx : -1, -1);
+        }
+        return;
+    }
+    {
+        int n = APP_KEY0 + (int)idx + 12 * a->octave;
+        if (n >= 0 && n <= 127)
+            app_note(a, (uint32_t)n, vel ? vel : 100u, on);
+    }
+}
+
+static int32_t app_clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void app_enc(mt_app_t *a, uint32_t e, int32_t s)
+{
+    mts_t *q = &a->seq;
+    if (!s)
+        return;
+    switch (e) {
+    case MT_E_SELECT: mts_set_speed(q, (uint32_t)app_clampi((int32_t)q->seq[q->cur].bpm + s, 30, 300)); return;
+    case MT_E_ALGO: a->sel_track = (uint8_t)app_clampi((int32_t)a->sel_track + s, 0, 5); return;
+    case MT_E_PRESET:
+        if (a->page == MT_PG_SEQ) {
+            uint8_t *p = &q->seq[q->cur].prog[a->sel_track];
+            *p = (uint8_t)app_clampi((int32_t)*p + s, 0, MT_NPROG - 1);
+        } else {
+            a->syn.live_prog = (uint8_t)app_clampi((int32_t)a->syn.live_prog + s, 0, MT_NPROG - 1);
+            a->syn.nheld = 0;
+        }
+        return;
+    default: break;
+    }
+    switch (a->page) {
+    case MT_PG_HOME:
+        if (e == MT_E_K1) app_edit_value(a, 20, s * 2);        /* C0 cutoff */
+        if (e == MT_E_K2) app_edit_value(a, 21, s);            /* C1 resonance */
+        if (e == MT_E_K3) app_edit_value(a, 24, s);            /* C4 filter envelope amount */
+        if (e == MT_E_K4) app_edit_value(a, 39, s);            /* D9 amplifier release */
+        break;
+    case MT_PG_EDIT:
+        if (e == MT_E_K1) a->row = (uint8_t)app_clampi((int32_t)a->row + s, 0, 3);
+        if (e == MT_E_K2) a->col = (uint8_t)app_clampi((int32_t)a->col + s, 0, 9);
+        if (e == MT_E_K3) app_edit_value(a, a->row * 10u + a->col, s);
+        if (e == MT_E_K4) app_edit_value(a, a->row * 10u + a->col, s * 4);
+        break;
+    case MT_PG_SEQ:
+        if (e == MT_E_K1) mts_set_ac(q, (uint32_t)app_clampi((int32_t)q->ac + s, 0, MTS_AC_HI));
+        if (e == MT_E_K2) a->append_to = (uint8_t)app_clampi((int32_t)a->append_to + s, 0, 3);
+        break;
+    case MT_PG_GLO:
+        if (e == MT_E_K1) a->syn.ch_depth = (uint8_t)app_clampi((int32_t)a->syn.ch_depth + s, 0, 15);
+        if (e == MT_E_K2) a->syn.ch_rate = (uint8_t)app_clampi((int32_t)a->syn.ch_rate + s, 0, 15);
+        break;
+    default: break;
+    }
+}
+
+static void app_event(mt_app_t *a, const mt_ev_t *e)
+{
+    if (e->type == MT_EV_BTN) {
+        /* SEQ held + REC: append the selected sequence to the one on KNOB 2 */
+        if (e->id == MT_B_REC && e->val && app_held(a, MT_B_SEQ)) {
+            a->held_btn |= (uint16_t)(1u << MT_B_REC);
+            a->rec_used = 1;
+            app_msg(a, mts_append(&a->seq, a->seq.cur, a->append_to) ? "APPENDED" : "CANNOT APPEND");
+            return;
+        }
+        if (e->id < MT_NB)
+            app_button(a, e->id, e->val != 0);
+    } else if (e->type == MT_EV_KEY)
+        app_key(a, e->id, (uint32_t)e->val, e->val != 0);
+    else if (e->type == MT_EV_ENC && e->id < MT_NE)
+        app_enc(a, e->id, e->val);
+}
+
+/* MIDI notes in (channel ignored) */
+static void app_midi_note(mt_app_t *a, uint32_t note, uint32_t vel, int on) { app_note(a, note, vel, on && vel); }
+
+/* the metronome blip, mixed into both sides */
+static int32_t app_click(mt_app_t *a)
+{
+    int32_t y;
+    if (!a->click_t)
+        return 0;
+    a->click_acc += a->click_acc & 0x10000u ? 0x2AAAu : 0x1C71u;     /* higher pitch on the accent */
+    y = (int32_t)((a->click_acc & 0xFFFFu) < 0x8000u ? 1 : -1) * (int32_t)(a->click_t * 4u);
+    a->click_t--;
+    return y;
+}
+
+/* n samples (a multiple of CTL) of stereo into l, r (cleared first by the caller) */
+static void app_audio(mt_app_t *a, int32_t *l, int32_t *r, uint32_t n)
+{
+    uint32_t off, k;
+    for (off = 0; off + CTL <= n; off += CTL) {
+        mts_run(&a->seq, CTL, APP_FS);
+        syn_render(&a->syn, l + off, r + off, CTL);
+        for (k = 0; k < CTL; k++) {
+            int32_t c = app_click(a);
+            l[off + k] += c;
+            r[off + k] += c;
+        }
+        a->t_samples += CTL;
+    }
+    if (a->msg_t && (a->t_samples & 0x2FFFu) < CTL)
+        a->msg_t--;
+}
+#endif
