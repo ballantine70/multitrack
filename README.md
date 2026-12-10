@@ -2,7 +2,11 @@
 
 Firmware project (a Sequential Circuits Multi-Trak emulation) to make the M-VAVE FM-1 behave like a Sequential Circuits Multi-Trak (model 615): its sound engine, its
 programme matrix and its six-track sequencer. It replaces Felucca's mode instead of extending it (Felucca is fixed at four
-parts). Nothing here has run on an FM-1 yet; everything is tested on the desktop.
+parts).
+
+# Background
+
+Back in the late 1980s I managed to pick up a cheap Multi-Trak. It was a cantankerous creature: Sequential's response to the DX7 was to create an analogue synth with a very unfriendly "digital" interface - one knob to control all parameters, accessed via a button array. This recreation might not be totally accurate, but it recounts the spirit, and also the very limited yet creatively provoking 6-track sequencer.
 
 ## Layout
 - `core/mt_core.c, mt_tables.h`  one voice: oscillator, 4-pole low-pass, VCA, three ADSRs and an LFO stepped every 7 ms (fixed point)
