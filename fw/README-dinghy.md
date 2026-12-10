@@ -18,10 +18,12 @@ STOP follow it; the tempo shows in amber). Not yet: clock out, mod wheel, CC7 vo
 
 Songs: SAVE opens the SAVE page. Keys 1-8 pick one of eight slots, SAVE again writes it, OCT+ loads it (sequencer
 stopped; the sound pauses for a quarter of a second while flash is erased). A song is the programmes you changed, the four
-sequences with their notes, the chorus and sequencer settings (`core/mt_save.c`, tested by `tests/save_test.c`). The last
+sequences with their notes, the chorus and sequencer settings (not the delay) (`core/mt_save.c`, tested by `tests/save_test.c`). The last
 song loaded or saved comes back at power-on. KNOB 3 on that page sets the MIDI channel (OMNI, 1-16), KNOB 4 the sync (AUTO
 or INTERNAL); both are kept. Slots are 5 sectors each (`SLOT_SECT` in `dinghy/firmware/src/store.h`, one of our changes
 to Dinghy), at 0x97000-0xBEFFF; the store has its own magic, so another firmware's data in it is ignored and overwritten.
+
+Recording: SCL picks the track, REC on an empty sequence records a first loop on it, and overdub arms the selected track on entry (see the manual or the header of `core/mt_ctl.c`). The delay is on the second GLO page and follows the tempo or the external clock; it adds about 88 KB to the app's pool (277 KB of 344 KB used).
 
 What changed from the Felucca-based firmware: MASTER, the 24-bit scaling, the update path, the boot guard and the crash
 screen are the platform's; the audio block is 256 frames (8 x 32).

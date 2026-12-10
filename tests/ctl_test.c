@@ -107,7 +107,7 @@ int main(void)
     btn(MT_B_GLO, 1); key(0, 100); key(0, 0); btn(MT_B_GLO, 0); CHECK(A->glo_pg == 1, "GLO as a modifier does not flip the page");
     enc(MT_E_K1, 3); CHECK(A->syn.dly_div == 3, "delay time 1/8. (%d)", A->syn.dly_div);
     secs(0.05);
-    { int bpm; unsigned prev = 0; for (bpm = 60; bpm <= 240; bpm *= 2) { A->seq.seq[0].bpm = (uint16_t)bpm; secs(0.01); CHECK(prev == 0 || A->syn.dly_t * 2 + 1 >= prev && A->syn.dly_t * 2 <= prev + 1, "tempo halves the time (%d: %u after %u)", bpm, A->syn.dly_t, prev); prev = A->syn.dly_t; } }
+    { int bpm; unsigned prev = 0; for (bpm = 60; bpm <= 240; bpm *= 2) { A->seq.seq[0].bpm = (uint16_t)bpm; secs(0.01); CHECK(prev == 0 || (A->syn.dly_t * 2 + 1 >= prev && A->syn.dly_t * 2 <= prev + 1), "tempo halves the time (%d: %u after %u)", bpm, A->syn.dly_t, prev); prev = A->syn.dly_t; } }
     A->seq.seq[0].bpm = 120; secs(0.01);
     CHECK(A->syn.dly_t == 16537, "dotted eighth at 120 BPM = 0.375 s (%u)", A->syn.dly_t);
     enc(MT_E_K1, -9); secs(1.0);

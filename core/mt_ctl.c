@@ -4,20 +4,22 @@
  * reads the state to draw the screen (mt_ui.c). Include after mt_synth.c and mt_seq.c.
  *
  *  PANEL MAP (printed FM-1 labels)                       Multi-Trak function
- *   PLAY            start / stop (REC held: record a new basic track; in overdub with REC held: truncate here)
- *   REC             record switch (tap): into overdub from play, out of overdub; held with PLAY / a track key / SEQ: see those
+ *   PLAY            start / stop (REC held: erase the sequence and record a new first loop on the selected track; in overdub with REC held: truncate here)
+ *   REC             record switch (tap): on an empty sequence, record a first loop on the selected track (it starts on the first note, REC again ends it);
+ *                   into overdub from play (the selected track is armed), out of overdub; held with PLAY / a track key / SEQ: see those
  *   HOME EDIT       pages; EDIT again steps the matrix row A..D;  SEQ page again steps the sequence A..D
- *   ENV LFO         EDIT page on row C (filter) / row B (LFO, oscillator envelope);  SCL steps the track (record track while recording)
+ *   ENV LFO         EDIT page on row C (filter) / row B (LFO, oscillator envelope)
+ *   SCL             track select: steps to the next track 1..6; while recording it arms only that track
  *   FX              chorus on / off in the programme
  *   ARP             metronome on / off
  *   SAVE            opens the SAVE page; keys 1..8 pick one of eight song slots, SAVE again writes it, OCT+ loads it (stopped only).
  *                   KNOB 3 there: MIDI channel (OMNI, 1..16), KNOB 4: SYNC (AUTO, INTERNAL). The platform does the storage (io_req)
- *   GLO             held with the first six keys: track switches (arm in record, mute in play), keys 7..10: sequence A..D
+ *   GLO             tap: CHORUS page, tap again: DELAY page. Held with the first six keys: track switches (arm in record, mute in play), keys 7..10: sequence A..D
  *   REC held        first six keys erase track 1..6; with SEQ held, REC appends the sequence to the one set on KNOB 2
  *   OCT- OCT+       keyboard octave (both: reset)
  *   SELECT          speed (BPM)      ALGORITHM  track 1..6      PRESETS  programme 00..99 (keyboard, or the track on SEQ)
  *   KNOB 1..4       HOME: cutoff, resonance, filter env, release   EDIT: row, column, value, value x4
- *                   SEQ: autocorrect, append-to, -, -               GLO: chorus depth, chorus rate, -, -
+ *                   SEQ: autocorrect, append-to, -, -               GLO: chorus depth, rate / delay time, feedback, level, -
  *   MASTER          volume (the platform's)
  *  Keys: the first key is F3 (note 53): idx 0.. semitones up. */
 #ifndef MT_CTL_C

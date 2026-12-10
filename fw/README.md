@@ -1,4 +1,6 @@
-# FM-MultiTrack: Multi-Trak emulation for the M-VAVE FM-1
+# Earlier Felucca-based port (superseded)
+
+**The current firmware is built on Dinghy: see `README-dinghy.md`.** This file describes the first port, on Felucca's HAL. `mt_fm1.c` and `build-entry.patch` are kept for reference and are not maintained: they lack MIDI, saving, the delay and the track-select changes. `mt_glue.c` and `hostsim.c` are shared with the Dinghy build.
 
 Files here:
 
