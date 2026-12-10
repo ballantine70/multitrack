@@ -10,6 +10,10 @@ quality. Value maps (filter cutoff, envelope times) are not calibrated against a
 
 The user manual is a Claude Doc: https://claude.ai/artifact/RSm6wpqAwiRre48F9uYA61
 
+## Background
+
+Back in the late 1980s I managed to pick up a cheap Multi-Trak. It was a cantankerous creature: Sequential's response to the DX7 was to create an analogue synth with a very unfriendly "digital" interface - one knob to control all parameters, accessed via a button array. This recreation might not be totally accurate, but it recounts the spirit, and also the very limited yet creatively provoking 6-track sequencer.
+
 ## Build and install
 
     fw/build_dinghy.sh            ->  dinghy/build/fm-multitrack.fwsc      (identity FM-1_960)
