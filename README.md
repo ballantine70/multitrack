@@ -21,6 +21,11 @@ Back in the late 1980s I managed to pick up a cheap Multi-Trak. It was a cantank
     ./tests/run.sh                    all host tests and the demo
     sh web/build.sh                   browser simulation (run from the repository root)
 
+SMK-37 Elite (untested on hardware): `fw/build_dinghy.sh --board smk37 --model elite` -> `dinghy/build/fm-multitrack-smk37-elite.fwsc`
+(identity SMK-37 Elite_990, the model name M-Vave's updater expects; `--model pro` and `--model mke` build the other two names).
+Same app, with the keybed's velocity, the outer keys (C3..E3, G#5..C6) as notes and the pitch wheel as a bend (+-2 semitones).
+Pads, faders and the mod wheel are not used yet. Songs use the SMK store's own owner tag (`MTRAK`). Back to stock: M-Vave's updater.
+
 The build needs the JieLi toolchain and SDK; see `fw/README-dinghy.md`. Install the `.fwsc` with the Firmware Hub or
 `dinghy/tools/fm1_install.py`. Rescue: hold OCT- at power-on. Keep a copy of a package you know works.
 

@@ -22,7 +22,9 @@ static const uint8_t MTG_ENC[MT_NE] = {0, 1, 6, 2, 3, 4, 5};                    
 #else
 #define MTG_KEY_LED(k) (14u + (k))    /* matrix ids 14..40 */
 #endif
-#define MTG_VEL 100
+#ifndef MTG_KEY_VEL
+#define MTG_KEY_VEL(k) 100u            /* a panel key's velocity (the SMK-37 reads it from the keybed) */
+#endif
 
 static mt_app_t mtg_app MT_POOL;
 static uint16_t mtg_fb[UI_W * UI_H] MT_POOL;
@@ -66,7 +68,7 @@ static void mtg_poll(void)
     ch = keys ^ mtg_keys_prev;
     for (k = 0; ch && k < MTG_NKEY; k++)
         if ((ch >> k) & 1u)
-            mtg_put(MT_EV_KEY, k, (keys >> k) & 1u ? MTG_VEL : 0);
+            mtg_put(MT_EV_KEY, k, (keys >> k) & 1u ? MTG_KEY_VEL(k) : 0);
     mtg_keys_prev = keys;
     for (b = 0; b < MT_NE; b++)
         if ((s = fm1_enc_take(MTG_ENC[b])) != 0)

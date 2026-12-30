@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 # Build FM-MultiTrack on Dinghy's platform. Stages the sources next to Dinghy's own, then runs its build.
-#   fw/build_dinghy.sh [--release X.Y]
+#   fw/build_dinghy.sh [--release X.Y] [--board smk37 --model elite]   (SMK-37: dinghy/build/fm-multitrack-smk37-elite.fwsc)
 # Needs the JieLi toolchain and SDK as Dinghy's build.sh does (JIELI_TOOLCHAIN, AC79_SDK; see dinghy/README.md).
 # Output: dinghy/build/fm-multitrack[-X.Y].fwsc, identity FM-1_96N.
 set -e
@@ -14,6 +14,7 @@ export DINGHY_INC=firmware/app
 export DINGHY_PKG=fm-multitrack
 export DINGHY_ID_PREFIX="FM-1_96"
 export DINGHY_ID="FM-1_960"
+export DINGHY_DATA_FAMILY=MTRAK                  # the SMK-37 store's owner tag (our data, not another port's)
 export DINGHY_SCREEN_NAME="MULTITRACK"
 export DINGHY_SCREEN_COLOUR=0xF963             # the display's red, #FF2C1C
 [ "$1" = "--perf" ] && { shift; export DINGHY_DEFS="-DMT_PERF=1"; export DINGHY_PKG=fm-multitrack-perf; }

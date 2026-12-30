@@ -79,6 +79,9 @@ char *strncpy(char *d, const char *s, unsigned n)
 #define MTG_PLATFORM_MASTER 1
 #define MTG_SWAP_PX 1
 #define MTG_IDLE() midi_poll(0)                 /* between the screen's bands */
+#if BOARD_SMK37
+#define MTG_KEY_VEL(k) (fm1_in.key_vel[SMK_KEY_F3 + (k)] ? fm1_in.key_vel[SMK_KEY_F3 + (k)] : 100u)   /* the keybed's velocity */
+#endif
 #define MT_NOTE_OUT(on, note, vel) mt_note_out((uint32_t)(on), (uint32_t)(note), (uint32_t)(vel))
 #include "shim.h"
 #include "mt_bank.c"
@@ -270,6 +273,24 @@ static void mt_store_boot(void)
     }
 }
 
+#if BOARD_SMK37
+/* the SMK-37's extras: the outer keys (C3..E3, G#5..C6) play notes, the pitch wheel bends (+-2 semitones) */
+#include "smk_wheel.h"
+static void mt_smk_poll(void)
+{
+    static smk_pw_t wheel;
+    static int32_t last_bend;
+    int32_t e, b;
+    while ((e = smk_extkey_take()) >= 0)
+        mtg_put(MT_EV_NOTE, 48u + ((uint32_t)e >> 8), (int32_t)((uint32_t)e & 0xFFu));   /* key 0 = C3 = note 48; velocity 0 lets go */
+    b = smk_pw_bend(&wheel, fm1_in.wheel[0], fm1_ms) / 256;                              /* 1/4096 -> 1/16 semitone */
+    if (b != last_bend) {
+        last_bend = b;
+        mtg_put(MT_EV_BEND, 0, b);
+    }
+}
+#endif
+
 static void app_main(void)
 {
     uint32_t t_frame = 0;
@@ -284,6 +305,9 @@ static void app_main(void)
         mt_midi_out();
         mt_store_poll();
         mtg_poll();
+#if BOARD_SMK37
+        mt_smk_poll();
+#endif
         if (fm1_ms - t_frame >= 33u) {          /* about 30 fps: LEDs, then the changed bands of the screen */
             t_frame = fm1_ms;
             mtg_leds();
