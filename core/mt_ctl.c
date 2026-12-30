@@ -24,12 +24,15 @@
  *  Keys: the first key is F3 (note 53): idx 0.. semitones up. */
 #ifndef MT_CTL_C
 #define MT_CTL_C
+#ifdef MT_DRUMS
+#include "mt_drum.c"
+#endif
 
 enum { MT_B_FX, MT_B_SCL, MT_B_ENV, MT_B_LFO, MT_B_EDIT, MT_B_GLO, MT_B_HOME, MT_B_SAVE, MT_B_ARP, MT_B_SEQ, MT_B_PLAY,
        MT_B_REC, MT_B_OCTDN, MT_B_OCTUP, MT_NB };
 enum { MT_E_SELECT, MT_E_ALGO, MT_E_PRESET, MT_E_K1, MT_E_K2, MT_E_K3, MT_E_K4, MT_NE };
-enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC, MT_EV_NOTE, MT_EV_PROG, MT_EV_BEND, MT_EV_IO };
-enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO, MT_PG_SAVE };
+enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC, MT_EV_NOTE, MT_EV_PROG, MT_EV_BEND, MT_EV_IO, MT_EV_PAD };   /* PAD: id 0..15 a drum pad (val velocity), 16 the drum page on / off */
+enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO, MT_PG_SAVE, MT_PG_DRUM };
 enum { MT_IO_SAVE = 1, MT_IO_LOAD = 2 };           /* a_io_req: what the platform is asked to do */
 enum { MT_IOR_SAVED, MT_IOR_SAVE_FAIL, MT_IOR_LOADED, MT_IOR_LOAD_FAIL, MT_IOR_EMPTY, MT_IOR_FULL };   /* MT_EV_IO ids */
 #define MT_NSLOT 8
@@ -59,6 +62,9 @@ typedef struct {
     uint8_t cfg_midi_ch, cfg_sync;        /* the SAVE page's knobs: MIDI channel (0 OMNI, 1..16), SYNC (0 AUTO, 1 INTERNAL) */
     uint8_t slot_used;                    /* bit mask of the slots that hold a song: the platform's, for the screen */
     uint16_t slot_notes[MT_NSLOT];        /* and the notes in each */
+#ifdef MT_DRUMS
+    md_t drum;                            /* the TOM: pads and patterns (the SMK-37) */
+#endif
 } mt_app_t;
 
 static void app_msg(mt_app_t *a, const char *m)
@@ -89,6 +95,9 @@ static void app_init(mt_app_t *a)
     memset(a, 0, sizeof *a);
     syn_init(&a->syn);
     mts_init(&a->seq, app_seq_cb, a);
+#ifdef MT_DRUMS
+    md_init(&a->drum);
+#endif
 }
 
 static inline mt_patch_t *app_patch(mt_app_t *a) { return &a->syn.bank.p[a->syn.live_prog]; }
@@ -158,6 +167,60 @@ static void app_arm_sel(mt_app_t *a)
     }
 }
 
+static int32_t app_clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+#ifdef MT_DRUMS
+/* the drum page. PLAY starts / stops the pattern, REC (tap) records / plays on (REC held + PLAY erases the pattern),
+ * NOTE REPEAT (LFO) erase-instrument, FX improv, ARP metronome, OCT- OCT+ pattern, HOME leaves. Knobs: 1 pattern, 2 error correct,
+ * 3 tuning, 4 volume of the last pad's sound, ALGORITHM its pan, PRESETS the length in bars. Pad hits are MT_EV_PAD. */
+static int app_drum_button(mt_app_t *a, uint32_t b, int down)
+{
+    md_t *d = &a->drum;
+    if (b == MT_B_REC) {
+        if (down) a->rec_used = 0;
+        else if (!a->rec_used) {
+            if (d->mode == MD_REC) d->mode = MD_PLAY;
+            else md_start(d, MD_REC);
+        }
+        return 1;
+    }
+    if (!down) return 1;
+    switch (b) {
+    case MT_B_PLAY:
+        if (app_held(a, MT_B_REC)) { md_erase_pattern(d); a->rec_used = 1; app_msg(a, "PATTERN ERASED"); }
+        else if (d->mode == MD_STOP) md_start(d, MD_PLAY);
+        else md_stop(d);
+        return 1;
+    case MT_B_LFO: d->erase ^= 1u; app_msg(a, d->erase ? "ERASE ON" : "ERASE OFF"); return 1;
+    case MT_B_FX: d->improv ^= 1u; app_msg(a, d->improv ? "IMPROV ON" : "IMPROV OFF"); return 1;
+    case MT_B_ARP: d->metro ^= 1u; app_msg(a, d->metro ? "METRONOME ON" : "METRONOME OFF"); return 1;
+    case MT_B_OCTDN: case MT_B_OCTUP: {
+        int32_t n = (int32_t)d->cur + (b == MT_B_OCTUP ? 1 : -1);
+        d->cur = (uint8_t)(n < 0 ? 0 : n > (int32_t)MD_NPAT - 2 ? (int32_t)MD_NPAT - 2 : n);
+        d->pos = 0;
+        return 1;
+    }
+    case MT_B_HOME: case MT_B_EDIT: case MT_B_GLO: case MT_B_SAVE: case MT_B_SEQ: return 0;   /* the usual pages */
+    default: return 1;
+    }
+}
+
+static int app_drum_enc(mt_app_t *a, uint32_t e, int32_t s)
+{
+    md_t *d = &a->drum;
+    uint32_t i = d->sel & 7u;
+    switch (e) {
+    case MT_E_K1: d->cur = (uint8_t)app_clampi((int32_t)d->cur + s, 0, (int32_t)MD_NPAT - 2); d->pos = 0; return 1;
+    case MT_E_K2: d->ac = (uint8_t)app_clampi((int32_t)d->ac + s, 0, (int32_t)MD_NAC - 1); return 1;
+    case MT_E_K3: d->tune[i] = (uint8_t)app_clampi((int32_t)d->tune[i] + s, 0, 31); return 1;
+    case MT_E_K4: d->vol[i] = (uint8_t)app_clampi((int32_t)d->vol[i] + s, 0, 7); return 1;
+    case MT_E_ALGO: d->pan[i] = (uint8_t)app_clampi((int32_t)d->pan[i] + s, 0, 2); return 1;
+    case MT_E_PRESET: md_set_bars(d, (uint32_t)app_clampi((int32_t)d->bars[d->cur] + s, 1, (int32_t)MD_MAXBARS)); return 1;
+    default: return 0;
+    }
+}
+#endif
+
 static void app_button(mt_app_t *a, uint32_t b, int down)
 {
     mts_t *q = &a->seq;
@@ -165,6 +228,9 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
         a->held_btn |= (uint16_t)(1u << b);
     else
         a->held_btn &= (uint16_t)~(1u << b);
+#ifdef MT_DRUMS
+    if (a->page == MT_PG_DRUM && app_drum_button(a, b, down)) return;
+#endif
     if (b == MT_B_REC) {
         if (down)
             a->rec_used = 0;
@@ -303,13 +369,15 @@ static void app_key(mt_app_t *a, uint32_t idx, uint32_t vel, int on)
     }
 }
 
-static int32_t app_clampi(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void app_enc(mt_app_t *a, uint32_t e, int32_t s)
 {
     mts_t *q = &a->seq;
     if (!s)
         return;
+#ifdef MT_DRUMS
+    if (a->page == MT_PG_DRUM && app_drum_enc(a, e, s)) return;
+#endif
     switch (e) {
     case MT_E_SELECT: mts_set_speed(q, (uint32_t)app_clampi((int32_t)q->seq[q->cur].bpm + s, 30, 300)); return;
     case MT_E_ALGO: a->sel_track = (uint8_t)app_clampi((int32_t)a->sel_track + s, 0, 5); return;
@@ -374,7 +442,14 @@ static void app_event(mt_app_t *a, const mt_ev_t *e)
         }
         if (e->id < MT_NB)
             app_button(a, e->id, e->val != 0);
-    } else if (e->type == MT_EV_KEY)
+    }
+#ifdef MT_DRUMS
+    else if (e->type == MT_EV_PAD) {
+        if (e->id < 16u) { if (e->val) md_hit(&a->drum, e->id & 7u, e->id >> 3, (uint32_t)e->val); }
+        else if (e->id == 16u && e->val) a->page = a->page == MT_PG_DRUM ? MT_PG_HOME : MT_PG_DRUM;
+    }
+#endif
+    else if (e->type == MT_EV_KEY)
         app_key(a, e->id, (uint32_t)e->val, e->val != 0);
     else if (e->type == MT_EV_ENC && e->id < MT_NE)
         app_enc(a, e->id, e->val);
@@ -420,6 +495,11 @@ static void app_audio(mt_app_t *a, int32_t *l, int32_t *r, uint32_t n)
     for (off = 0; off + CTL <= n; off += CTL) {
         mts_run(&a->seq, CTL, APP_FS);
         syn_render(&a->syn, l + off, r + off, CTL);
+#ifdef MT_DRUMS
+        if (!a->seq.ext) md_run(&a->drum, CTL, APP_FS, a->seq.seq[a->seq.cur].bpm);
+        if (a->drum.click) { a->click_t = 800; a->click_acc = a->drum.click == 2u ? (1u << 16) : 0u; a->drum.click = 0; }
+        md_render(&a->drum, l + off, r + off, CTL);
+#endif
         for (k = 0; k < CTL; k++) {
             int32_t c = app_click(a);
             l[off + k] += c;

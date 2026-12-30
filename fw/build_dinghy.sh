@@ -8,6 +8,9 @@ set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP="$ROOT/dinghy/firmware/app"
 rm -rf "$APP"; mkdir -p "$APP"
+# the TOM sounds: MT_DRUM_WAVS=<dir of the WAVs> for real ones, else a synthesised stand-in (core/mt_drum_data.h is not in the repo)
+[ -n "$MT_DRUM_WAVS" ] && python3 "$ROOT/tools/drum_data.py" "$MT_DRUM_WAVS"
+[ -f "$ROOT/core/mt_drum_data.h" ] || python3 "$ROOT/tools/drum_data.py"
 cp "$ROOT"/core/*.c "$ROOT"/core/*.h "$ROOT"/ext/*.c "$ROOT"/ext/*.h "$ROOT"/fw/mt_glue.c "$ROOT"/fw/mt_dinghy.c "$APP"/
 export DINGHY_APP=firmware/app/mt_dinghy.c
 export DINGHY_INC=firmware/app

@@ -24,7 +24,13 @@ Back in the late 1980s I managed to pick up a cheap Multi-Trak. It was a cantank
 SMK-37 Elite (untested on hardware): `fw/build_dinghy.sh --board smk37 --model elite` -> `dinghy/build/fm-multitrack-smk37-elite.fwsc`
 (identity SMK-37 Elite_990, the model name M-Vave's updater expects; `--model pro` and `--model mke` build the other two names).
 Same app, with the keybed's velocity, the outer keys (C3..E3, G#5..C6) as notes and the pitch wheel as a bend (+-2 semitones).
-Pads, faders and the mod wheel are not used yet. Songs use the SMK store's own owner tag (`MTRAK`). Back to stock: M-Vave's updater.
+The 16 pads are a drum machine after the Sequential TOM: LEFT opens its page; the top row plays eight sounds (bass, snare,
+two toms, open and closed hi-hat, crash, claps), the bottom row plays them reversed. Pad velocity sets the volume; per sound
+tuning (32 steps), volume (0..7) and pan (L C R). REC records into one of 98 patterns of 1..8 bars with a metronome and error
+correct (1/4 .. 1/96); NOTE REPEAT is erase-instrument, FX improv, ARP the metronome, PLAY stops/starts, REC held + PLAY erases
+the pattern, OCT-/OCT+ pick the pattern. Patterns are not saved yet. The sounds are not in this repository: `tools/drum_data.py DIR`
+builds `core/mt_drum_data.h` from eight WAVs (Bass, Snare, Tom A, Tom B, Hat Opened, Hat Closed, Crash, Clap), with
+`MT_DRUM_WAVS=DIR fw/build_dinghy.sh`; with none, a synthesised stand-in is used. Faders and the mod wheel are not used yet. Songs use the SMK store's own owner tag (`MTRAK`). Back to stock: M-Vave's updater.
 
 The build needs the JieLi toolchain and SDK; see `fw/README-dinghy.md`. Install the `.fwsc` with the Firmware Hub or
 `dinghy/tools/fm1_install.py`. Rescue: hold OCT- at power-on. Keep a copy of a package you know works.

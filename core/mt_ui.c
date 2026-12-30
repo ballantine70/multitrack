@@ -353,6 +353,54 @@ static void ui_save(uint16_t *fb, const mt_app_t *a)
     ui_msg(fb, a);
 }
 
+#ifdef MT_DRUMS
+static void ui_drum(uint16_t *fb, const mt_app_t *a)
+{
+    static const char *const N[MD_NI] = {"BASS", "SNARE", "TOM 1", "TOM 2", "OPEN HH", "CLOSED", "CRASH", "CLAPS"};
+    static const char PN[3] = {'L', 'C', 'R'};
+    const md_t *d = &a->drum;
+    char b[16];
+    int i;
+    ui_rect(fb, 0, 0, UI_W, 20, C_PANEL);
+    ui_text(fb, 6, 3, 2, C_WHITE, "TOM");
+    ui_int(b, d->cur, 2);
+    ui_text(fb, 62, 3, 2, C_AMB, b);
+    ui_text(fb, 100, 3, 2, d->mode == MD_REC ? C_RED : d->mode == MD_PLAY ? C_WHITE : C_DIM, d->mode == MD_REC ? "REC" : d->mode == MD_PLAY ? "PLAY" : "STOP");
+    ui_int(b, a->seq.seq[a->seq.cur].bpm, 3);
+    ui_text_r(fb, 234, 3, 2, C_WHITE, b);
+    ui_text(fb, 8, 28, 1, C_MID, "BARS");
+    ui_int(b, d->bars[d->cur], 1);
+    ui_text(fb, 40, 28, 1, C_WHITE, b);
+    ui_text(fb, 66, 28, 1, C_MID, "CORRECT");
+    ui_text(fb, 126, 28, 1, C_WHITE, "1/");
+    ui_int(b, MD_AC[d->ac], 2);
+    ui_text(fb, 138, 28, 1, C_WHITE, b);
+    ui_text(fb, 170, 28, 1, d->erase ? C_RED : C_DIM, "ERASE");
+    ui_text(fb, 206, 28, 1, d->improv ? C_AMB : C_DIM, "IMP");
+    ui_text(fb, 8, 44, 1, C_DIM, "SOUND");
+    ui_text(fb, 120, 44, 1, C_DIM, "TUNE");
+    ui_text(fb, 168, 44, 1, C_DIM, "VOL");
+    ui_text(fb, 208, 44, 1, C_DIM, "PAN");
+    for (i = 0; i < MD_NI; i++) {
+        int y = 58 + i * 15;
+        uint16_t c = i == d->sel ? C_WHITE : C_MID;
+        if (i == d->sel) ui_rect(fb, 4, y - 3, 232, 13, C_PANEL);
+        ui_text(fb, 8, y, 1, c, N[i]);
+        ui_int(b, d->tune[i], 2);
+        ui_text(fb, 120, y, 1, c, b);
+        ui_int(b, d->vol[i], 1);
+        ui_text(fb, 172, y, 1, c, b);
+        b[0] = PN[d->pan[i]]; b[1] = 0;
+        ui_text(fb, 212, y, 1, c, b);
+    }
+    ui_text(fb, 8, 184, 1, C_DIM, "PADS TOP FWD  BOTTOM REV   LEFT EXIT");
+    ui_text(fb, 8, 194, 1, C_DIM, "K1 PAT K2 CORR K3 TUNE K4 VOL");
+    ui_text(fb, 8, 204, 1, C_DIM, "ALGO PAN PRESETS BARS  OCT PATTERN");
+    ui_text(fb, 8, 214, 1, C_DIM, "LFO ERASE FX IMPROV ARP METRO");
+    ui_msg(fb, a);
+}
+#endif
+
 static void ui_draw(const mt_app_t *a, uint16_t *fb)
 {
     ui_rect(fb, 0, 0, UI_W, UI_H, C_BG);
@@ -361,6 +409,9 @@ static void ui_draw(const mt_app_t *a, uint16_t *fb)
     case MT_PG_SEQ: ui_seq(fb, a); break;
     case MT_PG_GLO: ui_glo(fb, a); break;
     case MT_PG_SAVE: ui_save(fb, a); break;
+#ifdef MT_DRUMS
+    case MT_PG_DRUM: ui_drum(fb, a); break;
+#endif
     default: ui_home(fb, a); break;
     }
 }

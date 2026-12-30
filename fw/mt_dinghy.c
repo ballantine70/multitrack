@@ -80,6 +80,7 @@ char *strncpy(char *d, const char *s, unsigned n)
 #define MTG_SWAP_PX 1
 #define MTG_IDLE() midi_poll(0)                 /* between the screen's bands */
 #if BOARD_SMK37
+#define MT_DRUMS 1                              /* the TOM, on the pads */
 #define MTG_KEY_VEL(k) (fm1_in.key_vel[SMK_KEY_F3 + (k)] ? fm1_in.key_vel[SMK_KEY_F3 + (k)] : 100u)   /* the keybed's velocity */
 #endif
 #define MT_NOTE_OUT(on, note, vel) mt_note_out((uint32_t)(on), (uint32_t)(note), (uint32_t)(vel))
@@ -122,6 +123,9 @@ static void mt_clock_tick(void)
 {
     if (clk_ext() && mtg_app.seq.mode != MTS_STOP)
         mts_clock(&mtg_app.seq);
+#ifdef MT_DRUMS
+    if (clk_ext()) md_clock(&mtg_app.drum);
+#endif
 }
 
 /* ---- songs in flash. The main loop owns the flash and the stage buffer; the audio ISR, the only writer of the
@@ -273,6 +277,23 @@ static void mt_store_boot(void)
     }
 }
 
+#ifdef MT_DRUMS
+/* the pad lights: the top row forwards (amber), the bottom row reversed (blue); the last one played is brighter, red when recording */
+static void mt_pad_leds(void)
+{
+    static uint32_t shown = 0xFFFFFFFFu;
+    const md_t *d = &mtg_app.drum;
+    uint32_t key = (uint32_t)d->sel | (uint32_t)d->mode << 8 | (uint32_t)(mtg_app.page == MT_PG_DRUM) << 12, i;
+    if (key == shown) return;
+    shown = key;
+    for (i = 0; i < 16u; i++) {
+        uint32_t on = (i & 7u) == d->sel;
+        if (i < 8u) padled_set(i, on ? 255 : 90, on ? (d->mode == MD_REC ? 0 : 150) : 40, 0);
+        else padled_set(i, 0, on ? 60 : 20, on ? 255 : 90);
+    }
+}
+#endif
+
 #if BOARD_SMK37
 /* the SMK-37's extras: the outer keys (C3..E3, G#5..C6) play notes, the pitch wheel bends (+-2 semitones) */
 #include "smk_wheel.h"
@@ -280,7 +301,14 @@ static void mt_smk_poll(void)
 {
     static smk_pw_t wheel;
     static int32_t last_bend;
+    static uint8_t left_was;
     int32_t e, b;
+    uint8_t left = (uint8_t)((fm1_in.buttons >> BTN_LEFT) & 1u);
+    smk_pad_events = 1;                                                                  /* the pads are the TOM's: events, no notes */
+    while ((e = smk_pad_take()) >= 0)
+        mtg_put(MT_EV_PAD, (uint32_t)e >> 8, (int32_t)((uint32_t)e & 0xFFu));
+    if (left && !left_was) mtg_put(MT_EV_PAD, 16, 1);                                    /* LEFT: the drum page */
+    left_was = left;
     while ((e = smk_extkey_take()) >= 0)
         mtg_put(MT_EV_NOTE, 48u + ((uint32_t)e >> 8), (int32_t)((uint32_t)e & 0xFFu));   /* key 0 = C3 = note 48; velocity 0 lets go */
     b = smk_pw_bend(&wheel, fm1_in.wheel[0], fm1_ms) / 256;                              /* 1/4096 -> 1/16 semitone */
@@ -311,6 +339,9 @@ static void app_main(void)
         if (fm1_ms - t_frame >= 33u) {          /* about 30 fps: LEDs, then the changed bands of the screen */
             t_frame = fm1_ms;
             mtg_leds();
+#ifdef MT_DRUMS
+            mt_pad_leds();
+#endif
             mtg_frame();
         }
 #ifdef MT_PERF

@@ -6,3 +6,4 @@ out/
 build/
 dinghy/build/
 dinghy/firmware/app/
+core/mt_drum_data.h

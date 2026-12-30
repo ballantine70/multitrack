@@ -141,6 +141,17 @@ static void mtg_leds(void)
         case MT_B_PLAY: on |= a->seq.mode == MTS_PLAY || a->seq.mode == MTS_OVERDUB; break;
         case MT_B_REC: on |= a->seq.mode == MTS_REC_WAIT || a->seq.mode == MTS_REC_BASIC || a->seq.mode == MTS_OVERDUB; break;
         }
+#ifdef MT_DRUMS
+        if (a->page == MT_PG_DRUM)
+            switch (b) {
+            case MT_B_PLAY: on |= a->drum.mode != MD_STOP; break;
+            case MT_B_REC: on |= a->drum.mode == MD_REC; break;
+            case MT_B_ARP: on = a->drum.metro; break;
+            case MT_B_FX: on = a->drum.improv; break;
+            case MT_B_LFO: on = a->drum.erase; break;
+            default: break;
+            }
+#endif
         fm1_led_key(MTG_BTN[b], (int)on);
     }
     for (k = 0; k < MTG_NKEY; k++)
