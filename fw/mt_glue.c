@@ -14,8 +14,14 @@
 #endif
 
 /* ---- the panel: matrix id per printed label, as Felucca's PANEL_DEFAULT (measured on an FM-1) ---- */
+#ifdef BTN_PLAY                       /* Dinghy's platform names the buttons and knobs (the FM-1 and the SMK-37 number them differently) */
+/*                                        FX      SCL      ENV      LFO      EDIT      GLO      HOME      SAVE      ARP      SEQ      PLAY      REC      OCT-          OCT+ */
+static const uint8_t MTG_BTN[MT_NB] = {BTN_FX, BTN_SEL, BTN_ENV, BTN_LFO, BTN_EDIT, BTN_GLO, BTN_HOME, BTN_SAVE, BTN_ARP, BTN_SEQ, BTN_PLAY, BTN_REC, BTN_OCT_DOWN, BTN_OCT_UP};
+static const uint8_t MTG_ENC[MT_NE] = {ENC_SELECT, ENC_ALGORITHM, ENC_PRESETS, ENC_KNOB1, ENC_KNOB2, ENC_KNOB3, ENC_KNOB4};
+#else
 static const uint8_t MTG_BTN[MT_NB] = {2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1};   /* FX SCL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY REC OCT- OCT+ */
 static const uint8_t MTG_ENC[MT_NE] = {0, 1, 6, 2, 3, 4, 5};                              /* SELECT ALGO PRESET K1..K4 */
+#endif
 #define MTG_NKEY 27u                  /* F3 .. G5 */
 #ifdef KEY_LED
 #define MTG_KEY_LED(k) KEY_LED(k)     /* the platform names the key LED ids (Dinghy's platform.c) */
