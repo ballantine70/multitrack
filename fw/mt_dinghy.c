@@ -77,6 +77,7 @@ char *strncpy(char *d, const char *s, unsigned n)
 #define MT_FREESTANDING 1
 #define MT_POOL __attribute__((section(".pool")))
 #define MTG_PLATFORM_MASTER 1
+#define MTG_PLATFORM_NAMES 1                    /* (BTN_* are enums: #ifdef cannot see them) */
 #define MTG_SWAP_PX 1
 #define MTG_IDLE() midi_poll(0)                 /* between the screen's bands */
 #if BOARD_SMK37
