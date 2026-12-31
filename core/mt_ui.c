@@ -354,6 +354,79 @@ static void ui_save(uint16_t *fb, const mt_app_t *a)
 }
 
 #ifdef MT_DRUMS
+static void ui_notename(char *b, int n)
+{
+    static const char *const N[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    const char *p = N[n % 12];
+    int i = 0;
+    while (*p) b[i++] = *p++;
+    b[i++] = n < 12 ? '-' : (char)('0' + n / 12 - 1);
+    b[i] = 0;
+}
+
+static void ui_step(uint16_t *fb, const mt_app_t *a)
+{
+    static const char *const DN[ST_ND] = {"BASS", "SNARE", "TOM 1", "TOM 2", "OPEN HH", "CLOSED", "CRASH", "CLAPS"};
+    const st_t *t = &a->step;
+    const st_pat_t *p = &t->pat[t->cur];
+    char b[16];
+    uint32_t r, c, head = t->run ? t->tick / ST_STEP_TICKS : 0xFFFFu;
+    ui_rect(fb, 0, 0, UI_W, 20, C_PANEL);
+    ui_text(fb, 6, 3, 2, C_WHITE, "STEP");
+    ui_int(b, t->cur + 1, 1);
+    ui_text(fb, 78, 3, 2, C_AMB, b);
+    ui_text(fb, 100, 3, 2, t->run ? C_WHITE : C_DIM, t->run ? "RUN" : "STOP");
+    ui_int(b, a->seq.seq[a->seq.cur].bpm, 3);
+    ui_text_r(fb, 234, 3, 2, C_WHITE, b);
+    for (r = 0; r < ST_NT; r++) {                        /* every track, this page's 16 steps */
+        int y = 26 + (int)r * 9;
+        for (c = 0; c < 16u; c++) {
+            uint32_t st = t->page * 16u + c;
+            int on = st < p->pages * 16u && (r < ST_NS ? p->s[r][st].vel : p->dv[r - ST_NS][st]) != 0;
+            uint16_t col = st >= p->pages * 16u ? C_BG : on ? (r < ST_NS ? C_AMB : C_RED) : (c & 4u ? C_PANEL : RGB(30, 30, 36));
+            if (p->mute >> r & 1u && on) col = C_DIM;
+            if (st == head) col = on ? C_WHITE : C_DIM;
+            ui_rect(fb, 22 + (int)c * 13, y, 12, 8, col);
+        }
+        ui_text(fb, 4, y, 1, r == t->trk ? C_WHITE : C_DIM, (b[0] = r < ST_NS ? 'S' : 'D', b[1] = (char)('1' + (r < ST_NS ? r : r - ST_NS)), b[2] = 0, b));
+    }
+    {   /* the cursor */
+        int x = 22 + (int)(t->sel - t->page * 16u) * 13, y = 26 + (int)t->trk * 9;
+        if (t->sel / 16u == t->page) {
+            ui_rect(fb, x - 1, y - 1, 14, 1, C_WHITE); ui_rect(fb, x - 1, y + 8, 14, 1, C_WHITE);
+            ui_rect(fb, x - 1, y - 1, 1, 10, C_WHITE); ui_rect(fb, x + 12, y - 1, 1, 10, C_WHITE);
+        }
+    }
+    ui_text(fb, 4, 156, 1, C_MID, t->trk < ST_NS ? "SYNTH" : DN[t->trk - ST_NS]);
+    if (t->trk < ST_NS) {
+        ui_int(b, p->prog[t->trk], 2);
+        ui_text(fb, 44, 156, 1, C_AMB, b);
+    }
+    ui_int(b, t->page + 1, 1); ui_text(fb, 100, 156, 1, C_MID, "PAGE"); ui_text(fb, 130, 156, 1, C_WHITE, b);
+    ui_text(fb, 142, 156, 1, C_MID, "OF"); ui_int(b, p->pages, 1); ui_text(fb, 160, 156, 1, C_WHITE, b);
+    ui_int(b, p->pages * 16, 2); ui_text(fb, 184, 156, 1, C_MID, "LEN"); ui_text(fb, 208, 156, 1, C_WHITE, b);
+    if (p->mute >> t->trk & 1u) ui_text(fb, 150, 168, 1, C_RED, "MUTED");
+    ui_int(b, t->sel + 1, 2);
+    ui_text(fb, 4, 168, 1, C_MID, "STEP"); ui_text(fb, 34, 168, 1, C_WHITE, b);
+    if (t->trk < ST_NS) {
+        const st_step_t *s = &p->s[t->trk][t->sel];
+        ui_notename(b, s->note);
+        ui_text(fb, 60, 168, 1, s->vel ? C_AMB : C_DIM, b);
+        ui_int(b, s->vel, 3); ui_text(fb, 90, 168, 1, C_MID, "V"); ui_text(fb, 98, 168, 1, C_WHITE, b);
+        ui_int(b, s->gate, 2); ui_text(fb, 124, 168, 1, C_MID, "G"); ui_text(fb, 132, 168, 1, C_WHITE, b);
+    } else {
+        ui_int(b, p->dv[t->trk - ST_NS][t->sel], 3);
+        ui_text(fb, 60, 168, 1, C_MID, "V"); ui_text(fb, 68, 168, 1, C_WHITE, b);
+    }
+    ui_text(fb, 4, 184, 1, C_DIM, "PADS STEPS  ALGO TRACK  PRESETS PROG");
+    ui_text(fb, 4, 194, 1, C_DIM, "K1 LEN K2 NOTE K3 VEL K4 GATE  SCL PAGE");
+    ui_text(fb, 4, 204, 1, C_DIM, "OCT PATTERN  LFO MUTE  REC+PLAY CLEAR");
+    ui_text(fb, 4, 214, 1, C_DIM, "KEYS ENTER NOTES  RIGHT EXIT");
+    ui_msg(fb, a);
+}
+#endif
+
+#ifdef MT_DRUMS
 static void ui_drum(uint16_t *fb, const mt_app_t *a)
 {
     static const char *const N[MD_NI] = {"BASS", "SNARE", "TOM 1", "TOM 2", "OPEN HH", "CLOSED", "CRASH", "CLAPS"};
@@ -411,6 +484,7 @@ static void ui_draw(const mt_app_t *a, uint16_t *fb)
     case MT_PG_SAVE: ui_save(fb, a); break;
 #ifdef MT_DRUMS
     case MT_PG_DRUM: ui_drum(fb, a); break;
+    case MT_PG_STEP: ui_step(fb, a); break;
 #endif
     default: ui_home(fb, a); break;
     }

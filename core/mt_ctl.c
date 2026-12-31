@@ -26,13 +26,14 @@
 #define MT_CTL_C
 #ifdef MT_DRUMS
 #include "mt_drum.c"
+#include "mt_step.c"
 #endif
 
 enum { MT_B_FX, MT_B_SCL, MT_B_ENV, MT_B_LFO, MT_B_EDIT, MT_B_GLO, MT_B_HOME, MT_B_SAVE, MT_B_ARP, MT_B_SEQ, MT_B_PLAY,
        MT_B_REC, MT_B_OCTDN, MT_B_OCTUP, MT_NB };
 enum { MT_E_SELECT, MT_E_ALGO, MT_E_PRESET, MT_E_K1, MT_E_K2, MT_E_K3, MT_E_K4, MT_NE };
-enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC, MT_EV_NOTE, MT_EV_PROG, MT_EV_BEND, MT_EV_IO, MT_EV_PAD };   /* PAD: id 0..15 a drum pad (val velocity), 16 the drum page on / off */
-enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO, MT_PG_SAVE, MT_PG_DRUM };
+enum { MT_EV_BTN, MT_EV_KEY, MT_EV_ENC, MT_EV_NOTE, MT_EV_PROG, MT_EV_BEND, MT_EV_IO, MT_EV_PAD };   /* PAD: id 0..15 a drum pad (val velocity), 16 the drum page on / off, 17 the step page */
+enum { MT_PG_HOME, MT_PG_EDIT, MT_PG_SEQ, MT_PG_GLO, MT_PG_SAVE, MT_PG_DRUM, MT_PG_STEP };
 enum { MT_IO_SAVE = 1, MT_IO_LOAD = 2 };           /* a_io_req: what the platform is asked to do */
 enum { MT_IOR_SAVED, MT_IOR_SAVE_FAIL, MT_IOR_LOADED, MT_IOR_LOAD_FAIL, MT_IOR_EMPTY, MT_IOR_FULL };   /* MT_EV_IO ids */
 #define MT_NSLOT 8
@@ -64,6 +65,7 @@ typedef struct {
     uint16_t slot_notes[MT_NSLOT];        /* and the notes in each */
 #ifdef MT_DRUMS
     md_t drum;                            /* the TOM: pads and patterns (the SMK-37) */
+    st_t step;                            /* the step sequencer on the pads */
 #endif
 } mt_app_t;
 
@@ -97,6 +99,7 @@ static void app_init(mt_app_t *a)
     mts_init(&a->seq, app_seq_cb, a);
 #ifdef MT_DRUMS
     md_init(&a->drum);
+    st_init(&a->step);
 #endif
 }
 
@@ -221,6 +224,70 @@ static int app_drum_enc(mt_app_t *a, uint32_t e, int32_t s)
 }
 #endif
 
+
+#ifdef MT_DRUMS
+/* the step sequencer's notes and drum hits */
+static void app_step_cb(void *ctx, int kind, int track, int note, int vel)
+{
+    mt_app_t *a = (mt_app_t *)ctx;
+    md_t *d = &a->drum;
+    if (kind == ST_EV_ON) { MT_NOTE_OUT(1, note, vel); syn_seq_on(&a->syn, (uint32_t)track, (uint32_t)note, (uint32_t)vel, a->step.pat[a->step.cur].prog[track]); }
+    else if (kind == ST_EV_OFF) { MT_NOTE_OUT(0, note, 0); syn_seq_off(&a->syn, (uint32_t)track, (uint32_t)note); }
+    else md_trigger(d, (uint32_t)track, 0, md_vel_vol(d, (uint32_t)track, (uint32_t)vel), d->tune[track], d->pan[track]);
+}
+
+/* the step page. Pads are the steps (the top row first), ALGORITHM picks the track (S1..S6, D1..D8), PRESETS its programme,
+ * KNOB 1 the length (16..64 steps), 2 the step's note, 3 velocity, 4 gate; SCL the next page of 16 steps; OCT- OCT+ the pattern;
+ * PLAY starts / stops (REC held: clears the track); NOTE REPEAT mutes the track; the keybed enters notes, step by step. */
+static int app_step_button(mt_app_t *a, uint32_t b, int down)
+{
+    st_t *t = &a->step;
+    if (b == MT_B_REC) return 1;
+    if (!down) return 1;
+    switch (b) {
+    case MT_B_PLAY:
+        if (app_held(a, MT_B_REC)) { st_clear_track(t); a->rec_used = 1; app_msg(a, "TRACK CLEARED"); }
+        else if (t->run) st_stop(t, app_step_cb, a);
+        else st_start(t);
+        return 1;
+    case MT_B_LFO: st_p(t)->mute ^= (uint16_t)(1u << t->trk); app_msg(a, (st_p(t)->mute >> t->trk & 1u) ? "TRACK MUTED" : "TRACK ON"); return 1;
+    case MT_B_SCL: t->page = (uint8_t)((t->page + 1u) % st_p(t)->pages); return 1;
+    case MT_B_OCTDN: case MT_B_OCTUP:
+        t->cur = (uint8_t)st_clamp((int32_t)t->cur + (b == MT_B_OCTUP ? 1 : -1), 0, (int32_t)ST_NPAT - 1);
+        st_set_pages(t, st_p(t)->pages);
+        return 1;
+    case MT_B_HOME: case MT_B_EDIT: case MT_B_GLO: case MT_B_SAVE: case MT_B_SEQ: return 0;
+    default: return 1;
+    }
+}
+
+static int app_step_enc(mt_app_t *a, uint32_t e, int32_t s)
+{
+    st_t *t = &a->step;
+    switch (e) {
+    case MT_E_ALGO: t->trk = (uint8_t)st_clamp((int32_t)t->trk + s, 0, (int32_t)ST_NT - 1); return 1;
+    case MT_E_PRESET:
+        if (t->trk < ST_NS) { uint8_t *p = &st_p(t)->prog[t->trk]; *p = (uint8_t)st_clamp((int32_t)*p + s, 0, MT_NPROG - 1); }
+        return 1;
+    case MT_E_K1: st_set_pages(t, (int32_t)st_p(t)->pages + s); return 1;
+    case MT_E_K2: st_edit(t, 0, s); return 1;
+    case MT_E_K3: st_edit(t, 1, s * 4); return 1;
+    case MT_E_K4: st_edit(t, 2, s); return 1;
+    default: return 0;
+    }
+}
+
+static void app_step_pad(mt_app_t *a, uint32_t pad)
+{
+    st_t *t = &a->step;
+    if (st_toggle(t, t->page * 16u + pad) && t->trk >= ST_NS) {      /* a drum step coming on is heard */
+        md_t *d = &a->drum;
+        uint32_t i = t->trk - ST_NS;
+        md_trigger(d, i, 0, md_vel_vol(d, i, t->tv[t->trk]), d->tune[i], d->pan[i]);
+    }
+}
+#endif
+
 static void app_button(mt_app_t *a, uint32_t b, int down)
 {
     mts_t *q = &a->seq;
@@ -230,6 +297,7 @@ static void app_button(mt_app_t *a, uint32_t b, int down)
         a->held_btn &= (uint16_t)~(1u << b);
 #ifdef MT_DRUMS
     if (a->page == MT_PG_DRUM && app_drum_button(a, b, down)) return;
+    if (a->page == MT_PG_STEP && app_step_button(a, b, down)) return;
 #endif
     if (b == MT_B_REC) {
         if (down)
@@ -340,6 +408,15 @@ static void app_key(mt_app_t *a, uint32_t idx, uint32_t vel, int on)
             a->save_slot = (uint8_t)idx;
         return;
     }
+#ifdef MT_DRUMS
+    if (a->page == MT_PG_STEP) {                      /* step entry: the notes go into the steps */
+        if (on && a->step.trk < ST_NS) {
+            int n = APP_KEY0 + (int)idx + 12 * a->octave;
+            if (n >= 0 && n <= 127) st_enter_note(&a->step, (uint32_t)n, vel);
+        }
+        return;
+    }
+#endif
     if (app_held(a, MT_B_GLO)) {                      /* modifier keys: tracks 1..6, sequences A..D */
         a->glo_used = 1;
         if (!on)
@@ -377,6 +454,7 @@ static void app_enc(mt_app_t *a, uint32_t e, int32_t s)
         return;
 #ifdef MT_DRUMS
     if (a->page == MT_PG_DRUM && app_drum_enc(a, e, s)) return;
+    if (a->page == MT_PG_STEP && app_step_enc(a, e, s)) return;
 #endif
     switch (e) {
     case MT_E_SELECT: mts_set_speed(q, (uint32_t)app_clampi((int32_t)q->seq[q->cur].bpm + s, 30, 300)); return;
@@ -445,8 +523,13 @@ static void app_event(mt_app_t *a, const mt_ev_t *e)
     }
 #ifdef MT_DRUMS
     else if (e->type == MT_EV_PAD) {
-        if (e->id < 16u) { if (e->val) md_hit(&a->drum, e->id & 7u, e->id >> 3, (uint32_t)e->val); }
+        if (e->id < 16u) {
+            if (!e->val) return;
+            if (a->page == MT_PG_STEP) app_step_pad(a, e->id);
+            else md_hit(&a->drum, e->id & 7u, e->id >> 3, (uint32_t)e->val);
+        }
         else if (e->id == 16u && e->val) a->page = a->page == MT_PG_DRUM ? MT_PG_HOME : MT_PG_DRUM;
+        else if (e->id == 17u && e->val) a->page = a->page == MT_PG_STEP ? MT_PG_HOME : MT_PG_STEP;
     }
 #endif
     else if (e->type == MT_EV_KEY)
@@ -499,6 +582,7 @@ static void app_audio(mt_app_t *a, int32_t *l, int32_t *r, uint32_t n)
         if (!a->seq.ext) md_run(&a->drum, CTL, APP_FS, a->seq.seq[a->seq.cur].bpm);
         if (a->drum.click) { a->click_t = 800; a->click_acc = a->drum.click == 2u ? (1u << 16) : 0u; a->drum.click = 0; }
         md_render(&a->drum, l + off, r + off, CTL);
+        if (!a->seq.ext) st_run(&a->step, CTL, APP_FS, a->seq.seq[a->seq.cur].bpm, app_step_cb, a);
 #endif
         for (k = 0; k < CTL; k++) {
             int32_t c = app_click(a);

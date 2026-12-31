@@ -151,6 +151,13 @@ static void mtg_leds(void)
             case MT_B_LFO: on = a->drum.erase; break;
             default: break;
             }
+        if (a->page == MT_PG_STEP)
+            switch (b) {
+            case MT_B_PLAY: on |= a->step.run; break;
+            case MT_B_LFO: on = a->step.pat[a->step.cur].mute >> a->step.trk & 1u; break;
+            case MT_B_REC: case MT_B_ARP: case MT_B_FX: on = 0; break;
+            default: break;
+            }
 #endif
         fm1_led_key(MTG_BTN[b], (int)on);
     }

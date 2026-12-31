@@ -151,13 +151,21 @@ static void md_set_bars(md_t *d, uint32_t b)
     if (d->pos >= len) d->pos = 0;
 }
 
-/* a pad: the volume comes from the velocity (1..127) and the instrument's volume setting */
-static void md_hit(md_t *d, uint32_t inst, uint32_t rev, uint32_t vel)
+/* velocity 1..127 and the instrument's volume setting -> a volume level 0..7 */
+static uint32_t md_vel_vol(const md_t *d, uint32_t inst, uint32_t vel)
 {
-    uint32_t v = (vel + 17u) >> 4, tune, pan, vol, grid, q;
+    uint32_t v = (vel + 17u) >> 4, vol;
     if (v > 7u) v = 7u;
     vol = (v * d->vol[inst] + 3u) / 7u;
     if (!vol && v && d->vol[inst]) vol = 1u;
+    return vol;
+}
+
+/* a pad: the volume comes from the velocity (1..127) and the instrument's volume setting */
+static void md_hit(md_t *d, uint32_t inst, uint32_t rev, uint32_t vel)
+{
+    uint32_t tune, pan, vol, grid, q;
+    vol = md_vel_vol(d, inst, vel);
     d->sel = (uint8_t)inst;
     tune = d->tune[inst];
     pan = d->pan[inst];
