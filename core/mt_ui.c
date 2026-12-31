@@ -7,6 +7,22 @@
 #define UI_H 240
 #define RGB(r, g, b) ((uint16_t)((((r) & 0xF8) << 8) | (((g) & 0xFC) << 3) | ((b) >> 3)))
 /* Palette after the Multi-Trak's front panel: black face, grey section bars, cream keys, red LEDs and red 7-segment display */
+/* the four app knobs: on the FM-1 they are KNOB 1..4; on the SMK-37 (MT_DRUMS) the panel's K5..K8 (K1 is MASTER, K2 SELECT) */
+#ifdef MT_DRUMS
+#define UI_K1 "K5"
+#define UI_K2 "K6"
+#define UI_K3 "K7"
+#define UI_K4 "K8"
+#define UI_KN3 "K7"
+#define UI_KN4 "K8"
+#else
+#define UI_K1 "K1"
+#define UI_K2 "K2"
+#define UI_K3 "K3"
+#define UI_K4 "K4"
+#define UI_KN3 "KNOB 3"
+#define UI_KN4 "KNOB 4"
+#endif
 #define C_BG RGB(12, 12, 14)
 #define C_PANEL RGB(40, 40, 46)
 #define C_DIM RGB(118, 114, 108)
@@ -349,7 +365,7 @@ static void ui_save(uint16_t *fb, const mt_app_t *a)
     ui_text(fb, 8, 172, 2, C_MID, "SYNC");
     ui_text_r(fb, 232, 172, 2, C_WHITE, a->cfg_sync ? "INTERNAL" : "AUTO");
     ui_text(fb, 8, 190, 1, C_DIM, "KEYS 1-8 SLOT   SAVE WRITE   OCT+ LOAD");
-    ui_text(fb, 8, 200, 1, C_DIM, "KNOB 3 MIDI CH   KNOB 4 SYNC   HOME EXIT");
+    ui_text(fb, 8, 200, 1, C_DIM, UI_KN3 " MIDI CH   " UI_KN4 " SYNC   HOME EXIT");
     ui_msg(fb, a);
 }
 
@@ -419,7 +435,7 @@ static void ui_step(uint16_t *fb, const mt_app_t *a)
         ui_text(fb, 60, 168, 1, C_MID, "V"); ui_text(fb, 68, 168, 1, C_WHITE, b);
     }
     ui_text(fb, 4, 184, 1, C_DIM, "PADS STEPS  ALGO TRACK  PRESETS PROG");
-    ui_text(fb, 4, 194, 1, C_DIM, "K1 LEN K2 NOTE K3 VEL K4 GATE  SCL PAGE");
+    ui_text(fb, 4, 194, 1, C_DIM, UI_K1 " LEN " UI_K2 " NOTE " UI_K3 " VEL " UI_K4 " GATE  SCL PAGE");
     ui_text(fb, 4, 204, 1, C_DIM, "OCT PATTERN  LFO MUTE  REC+PLAY CLEAR");
     ui_text(fb, 4, 214, 1, C_DIM, "KEYS ENTER NOTES  RIGHT EXIT");
     ui_msg(fb, a);
@@ -467,7 +483,7 @@ static void ui_drum(uint16_t *fb, const mt_app_t *a)
         ui_text(fb, 212, y, 1, c, b);
     }
     ui_text(fb, 8, 184, 1, C_DIM, "PADS TOP FWD  BOTTOM REV   LEFT EXIT");
-    ui_text(fb, 8, 194, 1, C_DIM, "K1 PAT K2 CORR K3 TUNE K4 VOL");
+    ui_text(fb, 8, 194, 1, C_DIM, UI_K1 " PAT " UI_K2 " CORR " UI_K3 " TUNE " UI_K4 " VOL");
     ui_text(fb, 8, 204, 1, C_DIM, "ALGO PAN PRESETS BARS  OCT PATTERN");
     ui_text(fb, 8, 214, 1, C_DIM, "LFO ERASE FX IMPROV ARP METRO");
     ui_msg(fb, a);

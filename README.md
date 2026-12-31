@@ -29,6 +29,7 @@ two toms, open and closed hi-hat, crash, claps), the bottom row plays them rever
 tuning (32 steps), volume (0..7) and pan (L C R). REC records into one of 98 patterns of 1..8 bars with a metronome and error
 correct (1/4 .. 1/96); NOTE REPEAT is erase-instrument, FX improv, ARP the metronome, PLAY stops/starts, REC held + PLAY erases
 the pattern, OCT-/OCT+ pick the pattern. Patterns are saved with the song (SAVE page).
+On the SMK-37 the four app knobs (KNOB 1..4 in this document) are the panel's K5..K8; K1 is MASTER and K2 is SELECT (tempo).
 RIGHT opens a step sequencer on the same pads: 16, 32, 48 or 64 steps (KNOB 1), eight patterns (OCT-/OCT+), six synth tracks
 with note, velocity and gate per step and eight drum lanes. Pads toggle steps (top row first, SCL for the next 16), ALGORITHM
 picks the track, PRESETS its programme, KNOBS 2..4 edit the selected step's note, velocity and gate, the keybed enters notes
