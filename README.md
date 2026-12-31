@@ -28,12 +28,12 @@ The 16 pads are a drum machine after the Sequential TOM: LEFT opens its page; th
 two toms, open and closed hi-hat, crash, claps), the bottom row plays them reversed. Pad velocity sets the volume; per sound
 tuning (32 steps), volume (0..7) and pan (L C R). REC records into one of 98 patterns of 1..8 bars with a metronome and error
 correct (1/4 .. 1/96); NOTE REPEAT is erase-instrument, FX improv, ARP the metronome, PLAY stops/starts, REC held + PLAY erases
-the pattern, OCT-/OCT+ pick the pattern. Patterns are not saved yet.
+the pattern, OCT-/OCT+ pick the pattern. Patterns are saved with the song (SAVE page).
 RIGHT opens a step sequencer on the same pads: 16, 32, 48 or 64 steps (KNOB 1), eight patterns (OCT-/OCT+), six synth tracks
 with note, velocity and gate per step and eight drum lanes. Pads toggle steps (top row first, SCL for the next 16), ALGORITHM
 picks the track, PRESETS its programme, KNOBS 2..4 edit the selected step's note, velocity and gate, the keybed enters notes
 step by step, NOTE REPEAT mutes a track, PLAY starts/stops, REC held + PLAY clears the track. It shares the six voices with the
-linear sequencer, so run one at a time; patterns are not saved yet. The sounds are not in this repository: `tools/drum_data.py DIR`
+linear sequencer, so run one at a time. Its patterns and the TOM's are saved and loaded with the song. The sounds are not in this repository: `tools/drum_data.py DIR`
 builds `core/mt_drum_data.h` from eight WAVs (Bass, Snare, Tom A, Tom B, Hat Opened, Hat Closed, Crash, Clap), with
 `MT_DRUM_WAVS=DIR fw/build_dinghy.sh`; with none, a synthesised stand-in is used. Faders and the mod wheel are not used yet. Songs use the SMK store's own owner tag (`MTRAK`). Back to stock: M-Vave's updater.
 

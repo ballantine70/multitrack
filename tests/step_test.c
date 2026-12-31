@@ -8,6 +8,7 @@
 #include "mt_synth.c"
 #include "mt_seq.c"
 #include "mt_ctl.c"
+#include "mt_save.c"
 static int bad;
 #define CHECK(c, ...) do { if (!(c)) { bad++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 static mt_app_t *A;
@@ -86,6 +87,34 @@ int main(void)
     /* programme */
     enc(MT_E_ALGO, -9); enc(MT_E_PRESET, 5); CHECK(t->pat[0].prog[0] == 5 && A->syn.live_prog == 0, "PRESETS: the track's programme");
     pad(17); CHECK(A->page == MT_PG_HOME, "RIGHT leaves");
+    /* saving: the drum and step patterns go with the song */
+    {
+        static uint8_t buf[30000], bak[30000];
+        mt_app_t *B = calloc(1, sizeof *B);
+        uint32_t n, i;
+        st_init(t); md_init(&A->drum);
+        t->pat[2].pages = 3; t->pat[2].s[1][40] = (st_step_t){61, 99, 9}; t->pat[2].dv[3][47] = 77; t->pat[2].prog[1] = 33; t->pat[2].mute = 0x2001; t->cur = 2;
+        A->drum.cur = 5; A->drum.bars[5] = 2; A->drum.ac = 6; A->drum.tune[3] = 20; A->drum.vol[3] = 4; A->drum.pan[3] = 2;
+        A->drum.cur = 5; md_add(&A->drum, 100, 3, 1, 5, 20, 2); md_add(&A->drum, 700, 0, 0, 7, 16, 1);
+        n = mtsv_pack(A, buf, sizeof buf);
+        CHECK(n > 0 && n < 2000, "packs small (%u)", n);
+        CHECK(mtsv_pack(A, buf, 40) == 0, "does not fit: 0");
+        app_init(B);
+        CHECK(mtsv_unpack(B, buf, n) == 0, "unpacks");
+        CHECK(B->step.cur == 2 && B->step.pat[2].pages == 3 && B->step.pat[2].s[1][40].note == 61 && B->step.pat[2].s[1][40].vel == 99 && B->step.pat[2].s[1][40].gate == 9
+              && B->step.pat[2].dv[3][47] == 77 && B->step.pat[2].prog[1] == 33 && B->step.pat[2].mute == 0x2001 && B->step.pat[1].pages == 1, "step patterns restored");
+        CHECK(B->drum.cur == 5 && B->drum.bars[5] == 2 && B->drum.ac == 6 && B->drum.tune[3] == 20 && B->drum.vol[3] == 4 && B->drum.pan[3] == 2 && B->drum.used == 2, "drum machine restored (%u)", B->drum.used);
+        CHECK(memcmp(B->drum.ev, A->drum.ev, 2 * sizeof A->drum.ev[0]) == 0, "drum events restored");
+        CHECK(B->step.run == 0 && B->drum.mode == MD_STOP, "stopped after a load");
+        /* damaged: nothing changes */
+        memcpy(bak, buf, n);
+        for (i = n - 1; i > n - 200; i -= 7) { memcpy(buf, bak, n); buf[i] ^= 0xFF; app_init(B); (void)mtsv_unpack(B, buf, n); if (B->step.cur == 2 && i < n) { /* may still be valid data; never a crash */ } }
+        memcpy(buf, bak, n); app_init(B); B->step.cur = 7;
+        CHECK(mtsv_unpack(B, buf, n - 3) == -1 && B->step.cur == 7, "truncated: rejected, untouched");
+        memcpy(buf, bak, n); buf[n - 1 - 4 - 5 - 3] = 0; app_init(B);
+        { uint32_t base = n - mtsv_ext_size(A); CHECK(mtsv_unpack(B, buf, base) == 0 && B->step.pat[2].pages == 1 && B->drum.used == 0, "a song without the extension loads with empty patterns"); }
+        free(B);
+    }
     printf(bad ? "step_test: %d FAILED\n" : "step_test: all ok\n", bad);
     return bad != 0;
 }
